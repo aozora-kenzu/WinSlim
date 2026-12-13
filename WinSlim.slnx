@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/WinSlim.App/WinSlim.App.csproj" />
+    <Project Path="src/WinSlim.Core/WinSlim.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/WinSlim.Core.Tests/WinSlim.Core.Tests.csproj" />
+  </Folder>
+</Solution>

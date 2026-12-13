@@ -1,0 +1,128 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctrl="using:WinSlim.App.Controls"
+             xmlns:conv="using:WinSlim.App.Converters"
+             x:Class="WinSlim.App.Views.ServicesTasksView"
+             x:Name="RootSvcTasks">
+
+  <Grid RowDefinitions="Auto,Auto,*" Margin="18,14,18,14" RowSpacing="10">
+
+    <!-- Header & Sub-tab Switcher -->
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+      <StackPanel Grid.Column="0" Spacing="2">
+        <TextBlock Text="Windows Services &amp; Scheduled Tasks" FontSize="16" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
+        <TextBlock Text="Live inspection and direct native SCM / Task Scheduler controls for telemetry and background jobs."
+                   FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
+      </StackPanel>
+
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <Button Classes="btn"
+                Classes.btn-primary="{Binding ServicesTasksSubTab, Converter={x:Static conv:StatusConverters.StringEquals}, ConverterParameter=Services}"
+                Command="{Binding SelectServicesTasksSubTabCommand}" CommandParameter="Services">
+          <TextBlock Text="Services" />
+        </Button>
+        <Button Classes="btn"
+                Classes.btn-primary="{Binding ServicesTasksSubTab, Converter={x:Static conv:StatusConverters.StringEquals}, ConverterParameter=Tasks}"
+                Command="{Binding SelectServicesTasksSubTabCommand}" CommandParameter="Tasks">
+          <TextBlock Text="Scheduled Tasks" />
+        </Button>
+        <Button Classes="btn" Command="{Binding ScanServicesAndTasksCommand}" IsEnabled="{Binding !IsBusy}">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <ctrl:HugeIcon IconName="refresh" Width="13" Height="13" Foreground="{StaticResource AccentBlueBrush}" />
+            <TextBlock Text="Refresh Live" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
+    </Grid>
+
+    <!-- Search Bar -->
+    <Border Grid.Row="1" Classes="card" Padding="10">
+      <TextBox Text="{Binding ServicesSearchText}" PlaceholderText="Filter services or scheduled tasks by name, path, or category..." />
+    </Border>
+
+    <!-- Panel Services -->
+    <ScrollViewer Grid.Row="2"
+                  IsVisible="{Binding ServicesTasksSubTab, Converter={x:Static conv:StatusConverters.StringEquals}, ConverterParameter=Services}"
+                  HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <ItemsControl ItemsSource="{Binding FilteredServices}" Margin="0,0,8,0">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Border Classes="row-card" Margin="0,0,0,6">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <StackPanel Grid.Column="0" Spacing="3">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="{Binding DisplayName}" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
+                    <TextBlock Text="{Binding ServiceName, StringFormat=({0})}" FontSize="11" Foreground="{StaticResource AccentBlueBrush}" VerticalAlignment="Center" />
+                    <Border Background="{StaticResource BgDarkerBrush}"
+                            BorderBrush="{Binding Risk, Converter={x:Static conv:StatusConverters.RiskToBrush}}"
+                            BorderThickness="1" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding RiskLabel}" FontSize="9.5" FontWeight="Bold"
+                                 Foreground="{Binding Risk, Converter={x:Static conv:StatusConverters.RiskToBrush}}" />
+                    </Border>
+                  </StackPanel>
+                  <TextBlock Text="{Binding Description}" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                  <TextBlock FontSize="10.5" Foreground="{StaticResource TextMutedBrush}">
+                    <Run Text="Status: " />
+                    <Run Text="{Binding CurrentStatus}" />
+                    <Run Text=" · Startup: " />
+                    <Run Text="{Binding StartupText}" />
+                  </TextBlock>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <Button Classes="btn-danger" Height="27" Padding="9,0"
+                          IsEnabled="{Binding CanModify}"
+                          Command="{Binding #RootSvcTasks.DataContext.SetServiceDisabledCommand}"
+                          CommandParameter="{Binding}">
+                    <TextBlock Text="Disable" FontSize="11" />
+                  </Button>
+                  <Button Classes="btn" Height="27" Padding="9,0"
+                          IsEnabled="{Binding CanModify}"
+                          Command="{Binding #RootSvcTasks.DataContext.SetServiceManualCommand}"
+                          CommandParameter="{Binding}">
+                    <TextBlock Text="Manual" FontSize="11" />
+                  </Button>
+                </StackPanel>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+
+    <!-- Panel Scheduled Tasks -->
+    <ScrollViewer Grid.Row="2"
+                  IsVisible="{Binding ServicesTasksSubTab, Converter={x:Static conv:StatusConverters.StringEquals}, ConverterParameter=Tasks}"
+                  HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <ItemsControl ItemsSource="{Binding FilteredTasks}" Margin="0,0,8,0">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Border Classes="row-card" Margin="0,0,0,6">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <StackPanel Grid.Column="0" Spacing="3">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="{Binding TaskName}" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
+                    <Border Background="{StaticResource BgDarkerBrush}" BorderBrush="{StaticResource BorderMainBrush}"
+                            BorderThickness="1" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding StatusBadge}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource AccentYellowBrush}" />
+                    </Border>
+                  </StackPanel>
+                  <TextBlock Text="{Binding Description}" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding TaskPath}" FontSize="10" Foreground="{StaticResource TextMutedBrush}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+
+                <Button Grid.Column="1" Classes="btn" Height="27" Padding="10,0" VerticalAlignment="Center"
+                        IsEnabled="{Binding Exists}"
+                        Command="{Binding #RootSvcTasks.DataContext.ToggleScheduledTaskCommand}"
+                        CommandParameter="{Binding}">
+                  <TextBlock Text="Toggle State" FontSize="11" />
+                </Button>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+
+  </Grid>
+</UserControl>

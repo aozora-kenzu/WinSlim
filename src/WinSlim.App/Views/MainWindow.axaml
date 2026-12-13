@@ -1,0 +1,316 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ctrl="using:WinSlim.App.Controls"
+        xmlns:conv="using:WinSlim.App.Converters"
+        xmlns:views="using:WinSlim.App.Views"
+        x:Class="WinSlim.App.Views.MainWindow"
+        Title="WinSlim v1.0.0 — Portable Windows Debloater"
+        Icon="avares://WinSlim/Assets/icon.ico"
+        Width="1280"
+        Height="800"
+        MinWidth="960"
+        MinHeight="620"
+        WindowStartupLocation="CenterScreen"
+        WindowDecorations="BorderOnly"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="-1"
+        Background="{StaticResource BgBaseBrush}"
+        Foreground="{StaticResource TextPrimaryBrush}">
+
+  <Grid>
+    <Grid RowDefinitions="*,26">
+
+      <!-- ==================== MAIN SHELL: COLLAPSIBLE SIDEBAR + RIGHT WORKSPACE ==================== -->
+      <Grid Grid.Row="0" ColumnDefinitions="Auto,*">
+
+        <!-- ==================== KOLOM 0: COLLAPSIBLE LEFT SIDEBAR (228px / 58px) ==================== -->
+        <Border Grid.Column="0"
+                Width="{Binding SidebarWidth}"
+                Background="{StaticResource BgPanelBrush}"
+                BorderBrush="{StaticResource BorderMainBrush}"
+                BorderThickness="0,0,1,0">
+          <Grid RowDefinitions="44,*,Auto">
+
+            <!-- Brand Header Sidebar (44px, drag-able) -->
+            <Border Grid.Row="0" Name="SidebarDragArea"
+                    Background="{StaticResource BgDarkerBrush}"
+                    BorderBrush="{StaticResource BorderSubtleBrush}"
+                    BorderThickness="0,0,0,1"
+                    Padding="12,0">
+              <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                <Image Source="avares://WinSlim/Assets/appicon.png" Width="24" Height="24" VerticalAlignment="Center" />
+                <StackPanel IsVisible="{Binding !IsSidebarCollapsed}" VerticalAlignment="Center" Spacing="0">
+                  <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <TextBlock Text="WinSlim" FontSize="13.5" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding AppVersion, StringFormat=v{0}}" FontSize="10" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" />
+                  </StackPanel>
+                  <TextBlock Text="by AKZ Team" FontSize="9.5" Foreground="{StaticResource TextSecondaryBrush}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <!-- Sidebar Menu Navigasi -->
+            <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="8,10">
+              <StackPanel Spacing="12">
+
+                <!-- Grup 1: SYSTEM -->
+                <StackPanel Spacing="3">
+                  <TextBlock Text="SYSTEM" FontSize="10" FontWeight="Bold"
+                             Foreground="{StaticResource TextMutedBrush}"
+                             Margin="10,0,0,3"
+                             IsVisible="{Binding !IsSidebarCollapsed}" />
+
+                  <Button Classes="nav-item"
+                          Classes.active="{Binding ActiveTab, Converter={x:Static conv:StatusConverters.StringEquals}, ConverterParameter=Overview}"
+                          Command="{Binding SelectTabCommand}" CommandParameter="Overview"
+                          ToolTip.Tip="System Overview">
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                      <ctrl:HugeIcon IconName="dashboard" Width="16" Height="16" Foreground="{StaticResource AccentBlueBrush}" VerticalAlignment="Center" />
+                      <TextBlock Text="Overview" IsVisible="{Binding !IsSidebarCollapsed}" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+
+                  <Button Classes="nav-item"
+                          Classes.active="{Binding ActiveTab, Converter={x:Static conv:StatusConverters.StringEquals}, ConverterParameter=Tweaks}"
+                          Command="{Binding SelectTabCommand}" CommandParameter="Tweaks"
+                          ToolTip.Tip="System Tweaks &amp; Debloat">
+                    <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
+                      <ctrl:HugeIcon Grid.Column="0" IconName="sliders" Width="16" Height="16" Foreground="{StaticResource AccentGreenBrush}" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Text="Tweaks" Margin="10,0,0,0" IsVisible="{Binding !IsSidebarCollapsed}" VerticalAlignment="Center" />
+                      <Border Grid.Column="2" IsVisible="{Binding !IsSidebarCollapsed}"
+                              Background="{StaticResource BgDarkerBrush}" BorderBrush="{StaticResource BorderMainBrush}"
+                              BorderThickness="1" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding TotalCatalogTweaks}" FontSize="9.5" Foreground="{StaticResource TextSecondaryBrush}" />
+                      </Border>
+                    </Grid>
+                  </Button>
+
+                  <Button Classes="nav-item"
+                          Classes.active="{Binding ActiveTab, Converter={x:Static conv:StatusConverters.StringEquals}, ConverterParameter=Personalize}"
+                          Command="{Binding SelectTabCommand}" CommandParameter="Personalize"
+                          ToolTip.Tip="Personalize: Dark Theme, Classic Context Menu &amp; Shell">
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                      <ctrl:HugeIcon IconName="sparkles" Width="16" Height="16" Foreground="{StaticResource AccentBlueBrush}" VerticalAlignment="Center" />
+                      <TextBlock Text="Personalize" IsVisible="{Binding !IsSidebarCollapsed}" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+
+                  <Button Classes="nav-item"
+                          Classes.active="{Binding ActiveTab, Converter={x:Static conv:StatusConverters.StringEquals}, ConverterParameter=Apps}"
+                          Command="{Binding SelectTabCommand}" CommandParameter="Apps"
+                          ToolTip.Tip="UWP &amp; Provisioned Apps">
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                      <ctrl:HugeIcon IconName="apps" Width="16" Height="16" Foreground="{StaticResource AccentPurpleBrush}" VerticalAlignment="Center" />
+                      <TextBlock Text="Apps" IsVisible="{Binding !IsSidebarCollapsed}" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+
+                  <Button Classes="nav-item"
+                          Classes.active="{Binding ActiveTab, Converter={x:Static conv:StatusConverters.StringEquals}, ConverterParameter=Defender}"
+                          Command="{Binding SelectTabCommand}" CommandParameter="Defender"
+                          ToolTip.Tip="Windows Defender Control &amp; Exclusions">
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                      <ctrl:HugeIcon IconName="shield-alert" Width="16" Height="16" Foreground="{StaticResource AccentRedBrush}" VerticalAlignment="Center" />
+                      <TextBlock Text="Defender" IsVisible="{Binding !IsSidebarCollapsed}" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+
+                  <Button Classes="nav-item"
+                          Classes.active="{Binding ActiveTab, Converter={x:Static conv:StatusConverters.StringEquals}, ConverterParameter=ServicesTasks}"
+                          Command="{Binding SelectTabCommand}" CommandParameter="ServicesTasks"
+                          ToolTip.Tip="Services &amp; Scheduled Tasks">
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                      <ctrl:HugeIcon IconName="activity" Width="16" Height="16" Foreground="{StaticResource AccentOrangeBrush}" VerticalAlignment="Center" />
+                      <TextBlock Text="Services &amp; Tasks" IsVisible="{Binding !IsSidebarCollapsed}" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+                </StackPanel>
+
+                <!-- Grup 2: SAFETY & TOOLS -->
+                <StackPanel Spacing="3">
+                  <TextBlock Text="SAFETY &amp; TOOLS" FontSize="10" FontWeight="Bold"
+                             Foreground="{StaticResource TextMutedBrush}"
+                             Margin="10,0,0,3"
+                             IsVisible="{Binding !IsSidebarCollapsed}" />
+
+                  <Button Classes="nav-item"
+                          Classes.active="{Binding ActiveTab, Converter={x:Static conv:StatusConverters.StringEquals}, ConverterParameter=Backups}"
+                          Command="{Binding SelectTabCommand}" CommandParameter="Backups"
+                          ToolTip.Tip="Backups &amp; Profiles">
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                      <ctrl:HugeIcon IconName="history" Width="16" Height="16" Foreground="{StaticResource AccentYellowBrush}" VerticalAlignment="Center" />
+                      <TextBlock Text="Backups" IsVisible="{Binding !IsSidebarCollapsed}" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+
+                  <Button Classes="nav-item"
+                          Classes.active="{Binding ActiveTab, Converter={x:Static conv:StatusConverters.StringEquals}, ConverterParameter=Settings}"
+                          Command="{Binding SelectTabCommand}" CommandParameter="Settings"
+                          ToolTip.Tip="Settings &amp; Safety">
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                      <ctrl:HugeIcon IconName="settings" Width="16" Height="16" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                      <TextBlock Text="Settings" IsVisible="{Binding !IsSidebarCollapsed}" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+                </StackPanel>
+
+              </StackPanel>
+            </ScrollViewer>
+
+            <!-- Footer Sidebar: Toggle Live Logs & Status Admin -->
+            <Border Grid.Row="2" BorderBrush="{StaticResource BorderMainBrush}" BorderThickness="0,1,0,0" Padding="8">
+              <StackPanel Spacing="4">
+                <Button Classes="nav-item"
+                        Classes.active="{Binding IsLogsExpanded}"
+                        Command="{Binding ToggleLogsPanelCommand}"
+                        ToolTip.Tip="Toggle Live Activity Logs">
+                  <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <ctrl:HugeIcon IconName="terminal" Width="16" Height="16" Foreground="{StaticResource AccentBlueBrush}" VerticalAlignment="Center" />
+                    <TextBlock Text="Live Logs" IsVisible="{Binding !IsSidebarCollapsed}" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+
+                <Button Classes="nav-item"
+                        Command="{Binding OpenAboutModalCommand}"
+                        ToolTip.Tip="About WinSlim">
+                  <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <ctrl:HugeIcon IconName="info-circle" Width="16" Height="16" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                    <TextBlock Text="About WinSlim" IsVisible="{Binding !IsSidebarCollapsed}" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+              </StackPanel>
+            </Border>
+
+          </Grid>
+        </Border>
+
+        <!-- ==================== KOLOM 1: TOPBAR + WORKSPACE + COLLAPSIBLE LIVE LOGS ==================== -->
+        <Grid Grid.Column="1" Name="RightWorkspaceGrid" RowDefinitions="44,*,Auto,Auto" Background="{StaticResource BgBaseBrush}">
+
+          <!-- ROW 0: FRAMELESS TOPBAR (44px) -->
+          <Border Grid.Row="0" Name="TitleBarDragArea"
+                  Background="{StaticResource BgDarkerBrush}"
+                  BorderBrush="{StaticResource BorderSubtleBrush}"
+                  BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+
+              <!-- Kiri: Sidebar Collapse Button + Breadcrumb + ADMIN Badge -->
+              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center" Margin="10,0">
+                <Button Classes="topbar-toggle" Command="{Binding ToggleSidebarCommand}" ToolTip.Tip="Toggle Sidebar (Ctrl+B)">
+                  <ctrl:HugeIcon IconName="layout-sidebar-left-collapse" Width="16" Height="16" Foreground="{StaticResource TextSecondaryBrush}" />
+                </Button>
+
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <TextBlock Text="WinSlim" FontSize="12" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" />
+                  <TextBlock Text="/" FontSize="12" Foreground="{StaticResource BorderMainBrush}" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding ActiveTabDisplayName}" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                </StackPanel>
+
+                <Border Background="{StaticResource AccentGreenSoftBrush}" BorderBrush="{StaticResource AccentGreenBrush}"
+                        BorderThickness="1" CornerRadius="4" Padding="6,1" VerticalAlignment="Center">
+                  <TextBlock Text="ADMIN" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource AccentGreenBrush}" />
+                </Border>
+              </StackPanel>
+
+              <!-- Tengah: Busy Indicator (Drag area) -->
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center"
+                          IsVisible="{Binding IsBusy}">
+                <ProgressBar IsIndeterminate="True" Width="90" Height="4"
+                             Background="{StaticResource BgPanelBrush}" Foreground="{StaticResource AccentBlueBrush}" />
+                <TextBlock Text="{Binding BusyMessage}" FontSize="11" Foreground="{StaticResource AccentBlueBrush}" />
+              </StackPanel>
+
+              <!-- Kanan: Window Chrome (Minimize / Maximize / Close) -->
+              <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Classes="win-chrome" Name="MinimizeButton" Click="OnMinimizeClick" ToolTip.Tip="Minimize">
+                  <TextBlock Text="—" FontSize="12" VerticalAlignment="Center" />
+                </Button>
+                <Button Classes="win-chrome" Name="MaximizeButton" Click="OnMaximizeRestoreClick" ToolTip.Tip="Maximize / Restore">
+                  <TextBlock Name="MaximizeGlyph" Text="▢" FontSize="12" VerticalAlignment="Center" />
+                </Button>
+                <Button Classes="win-chrome win-close" Name="CloseButton" Click="OnCloseClick" ToolTip.Tip="Close">
+                  <ctrl:HugeIcon IconName="x" Width="13" Height="13" Foreground="{StaticResource TextPrimaryBrush}" />
+                </Button>
+              </StackPanel>
+
+            </Grid>
+          </Border>
+
+          <!-- ROW 1: WORKSPACE CONTENT (8 VIEWS) -->
+          <Grid Grid.Row="1" Background="{StaticResource BgBaseBrush}">
+            <views:OverviewView IsVisible="{Binding ActiveTab, Converter={x:Static conv:StatusConverters.StringEquals}, ConverterParameter=Overview}" />
+            <views:TweaksView IsVisible="{Binding ActiveTab, Converter={x:Static conv:StatusConverters.StringEquals}, ConverterParameter=Tweaks}" />
+            <views:PersonalizeView IsVisible="{Binding ActiveTab, Converter={x:Static conv:StatusConverters.StringEquals}, ConverterParameter=Personalize}" />
+            <views:AppxView IsVisible="{Binding ActiveTab, Converter={x:Static conv:StatusConverters.StringEquals}, ConverterParameter=Apps}" />
+            <views:DefenderView IsVisible="{Binding ActiveTab, Converter={x:Static conv:StatusConverters.StringEquals}, ConverterParameter=Defender}" />
+            <views:ServicesTasksView IsVisible="{Binding ActiveTab, Converter={x:Static conv:StatusConverters.StringEquals}, ConverterParameter=ServicesTasks}" />
+            <views:BackupsView IsVisible="{Binding ActiveTab, Converter={x:Static conv:StatusConverters.StringEquals}, ConverterParameter=Backups}" />
+            <views:SettingsView IsVisible="{Binding ActiveTab, Converter={x:Static conv:StatusConverters.StringEquals}, ConverterParameter=Settings}" />
+          </Grid>
+
+          <!-- ROW 2: RESIZE SPLITTER LIVE LOGS (DRAG VERTIKAL / DOUBLE-CLICK RESET) -->
+          <Border Grid.Row="2"
+                  Name="LogsResizeHandle"
+                  Classes="logs-splitter"
+                  IsVisible="{Binding IsLogsExpanded}"
+                  ToolTip.Tip="Drag up/down to resize Live Logs (double-click to reset)">
+            <Border Width="38" Height="2" CornerRadius="1"
+                    Background="{StaticResource TextMutedBrush}"
+                    Opacity="0.65"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center" />
+          </Border>
+
+          <!-- ROW 3: COLLAPSIBLE & RESIZABLE LIVE LOGS DOCK -->
+          <Border Grid.Row="3" IsVisible="{Binding IsLogsExpanded}" Height="{Binding LogsPanelHeight}"
+                  Background="{StaticResource BgDarkerBrush}">
+            <Grid RowDefinitions="30,*">
+              <Border Grid.Row="0" Background="{StaticResource BgPanelBrush}"
+                      BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="12,0">
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <ctrl:HugeIcon IconName="terminal" Width="12" Height="12" Foreground="{StaticResource AccentBlueBrush}" />
+                    <TextBlock Text="LIVE ACTIVITY LOGS" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                    <Button Classes="link-clean" Content="Clear" Command="{Binding ClearLogsCommand}" FontSize="11" />
+                    <Button Classes="link-clean" Content="Hide" Command="{Binding ToggleLogsPanelCommand}" FontSize="11" />
+                  </StackPanel>
+                </Grid>
+              </Border>
+
+              <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Padding="12,6">
+                <ItemsControl ItemsSource="{Binding LogEntries}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding FormattedLine}" FontSize="11" Margin="0,1"
+                                 Foreground="{Binding Level, Converter={x:Static conv:StatusConverters.LogLevelToBrush}}" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </Grid>
+          </Border>
+
+        </Grid>
+
+      </Grid>
+
+      <!-- ==================== BARIS 1: STATUS BAR (26px) ==================== -->
+      <Border Grid.Row="1" Background="{StaticResource BgDarkerBrush}"
+              BorderBrush="{StaticResource BorderMainBrush}" BorderThickness="0,1,0,0" Padding="12,0">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <TextBlock Grid.Column="0" Text="{Binding StatusBarMessage}" FontSize="11"
+                     Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"
+                     TextTrimming="CharacterEllipsis" />
+          <TextBlock Grid.Column="1" Text="100% Portable · data/" FontSize="10.5"
+                     Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" />
+        </Grid>
+      </Border>
+
+    </Grid>
+
+    <!-- Overlay Modals & Toasts -->
+    <views:ModalOverlaysView />
+  </Grid>
+</Window>

@@ -1,0 +1,97 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctrl="using:WinSlim.App.Controls"
+             xmlns:conv="using:WinSlim.App.Converters"
+             x:Class="WinSlim.App.Views.AppxView"
+             x:Name="RootAppx">
+
+  <Grid RowDefinitions="Auto,Auto,*" Margin="18,14,18,14" RowSpacing="10">
+
+    <!-- Header -->
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+      <StackPanel Grid.Column="0" Spacing="2">
+        <TextBlock Text="UWP &amp; Provisioned Apps Manager" FontSize="16" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
+        <TextBlock Text="Critical Windows packages (Store, Terminal, VCLibs, AppRuntime) are strictly protected from removal."
+                   FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
+      </StackPanel>
+
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <CheckBox Content="Also remove Provisioned" IsChecked="{Binding RemoveProvisionedToo}" VerticalAlignment="Center" Margin="0,0,6,0" />
+        <Button Classes="btn" Command="{Binding SelectAllSafeBloatwareCommand}" IsEnabled="{Binding !IsBusy}">
+          <TextBlock Text="Select Safe Bloat" />
+        </Button>
+        <Button Classes="btn-danger" Command="{Binding RequestRemoveSelectedAppxCommand}" IsEnabled="{Binding !IsBusy}">
+          <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+            <ctrl:HugeIcon IconName="trash" Width="13" Height="13" Foreground="{StaticResource AccentRedBrush}" />
+            <TextBlock Text="{Binding SelectedAppxCount, StringFormat=Remove Selected ({0})}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
+    </Grid>
+
+    <!-- Filter Bar -->
+    <Border Grid.Row="1" Classes="card" Padding="10">
+      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+        <TextBox Grid.Column="0" Text="{Binding AppxSearchText}" PlaceholderText="Search installed UWP packages by name or category..." />
+        <ComboBox Grid.Column="1" Width="165" ItemsSource="{Binding AppxFilters}" SelectedItem="{Binding SelectedAppxFilter}" />
+        <Button Grid.Column="2" Classes="btn" Command="{Binding ScanAppxPackagesCommand}" IsEnabled="{Binding !IsBusy}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <ctrl:HugeIcon IconName="refresh" Width="13" Height="13" Foreground="{StaticResource AccentBlueBrush}" />
+            <TextBlock Text="Scan Apps" />
+          </StackPanel>
+        </Button>
+      </Grid>
+    </Border>
+
+    <!-- Daftar Paket -->
+    <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <ItemsControl ItemsSource="{Binding FilteredAppx}" Margin="0,0,8,0">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Border Classes="row-card" Margin="0,0,0,6">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" IsEnabled="{Binding CanSelect}" VerticalAlignment="Center" />
+
+                <StackPanel Grid.Column="1" Spacing="2">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="{Binding DisplayName}" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
+                    <Border Background="{StaticResource BgDarkerBrush}" BorderBrush="{StaticResource BorderMainBrush}"
+                            BorderThickness="1" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Category}" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" />
+                    </Border>
+                    <Border Background="{StaticResource BgDarkerBrush}"
+                            BorderBrush="{Binding Classification, Converter={x:Static conv:StatusConverters.AppxSafetyToBrush}}"
+                            BorderThickness="1" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding SafetyBadge}" FontSize="9.5" FontWeight="Bold"
+                                 Foreground="{Binding Classification, Converter={x:Static conv:StatusConverters.AppxSafetyToBrush}}" />
+                    </Border>
+                    <Border Background="{StaticResource BgDarkerBrush}" BorderBrush="{StaticResource BorderSubtleBrush}"
+                            BorderThickness="1" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding ProvisionedBadge}" FontSize="9.5" Foreground="{StaticResource TextMutedBrush}" />
+                    </Border>
+                  </StackPanel>
+                  <TextBlock Text="{Binding Subtitle}" FontSize="11" Foreground="{StaticResource TextMutedBrush}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding Version, StringFormat=v{0}}" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" />
+                  <Button Classes="btn" Height="26" Padding="8,0"
+                          IsVisible="{Binding HasWingetId}"
+                          Command="{Binding #RootAppx.DataContext.ReinstallAppxViaWingetCommand}"
+                          CommandParameter="{Binding}"
+                          ToolTip.Tip="Reinstall from Microsoft Store via winget">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                      <ctrl:HugeIcon IconName="download" Width="12" Height="12" Foreground="{StaticResource AccentBlueBrush}" />
+                      <TextBlock Text="Winget" FontSize="10.5" />
+                    </StackPanel>
+                  </Button>
+                </StackPanel>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+
+  </Grid>
+</UserControl>

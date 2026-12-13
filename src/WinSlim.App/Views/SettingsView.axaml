@@ -1,0 +1,75 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctrl="using:WinSlim.App.Controls"
+             x:Class="WinSlim.App.Views.SettingsView">
+
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+    <StackPanel Spacing="14" Margin="18,16,18,20" MaxWidth="1040" HorizontalAlignment="Stretch">
+
+      <StackPanel Spacing="2">
+        <TextBlock Text="Settings &amp; Safety Preferences" FontSize="16" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
+        <TextBlock Text="All settings are stored locally inside portable data/settings.json with zero Windows Registry footprint."
+                   FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
+      </StackPanel>
+
+      <!-- Safety & Automation -->
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <TextBlock Text="SAFETY &amp; EXECUTION" FontSize="11" FontWeight="Bold" Foreground="{StaticResource AccentBlueBrush}" />
+
+          <CheckBox IsChecked="{Binding AutoBackupBeforeApply}"
+                    Content="Auto-capture deterministic JSON snapshot in data/backups/ before applying tweaks" />
+          <CheckBox IsChecked="{Binding AutoCreateRestorePoint}"
+                    Content="Automatically create a Windows System Restore Point before applying tweaks" />
+          <CheckBox IsChecked="{Binding AllowAdvancedTweaks}"
+                    Content="Allow selecting Advanced risk tweaks (e.g., Search Indexer, Power Throttling)" />
+          <CheckBox IsChecked="{Binding AutoScanOnStartup}"
+                    Content="Automatically scan Windows tweak status when WinSlim launches" />
+        </StackPanel>
+      </Border>
+
+      <!-- Portable Storage -->
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <TextBlock Text="PORTABLE DATA DIRECTORY" FontSize="11" FontWeight="Bold" Foreground="{StaticResource AccentGreenBrush}" />
+          <TextBlock Text="WinSlim keeps all settings, window state, logs, backups, and exported profiles next to WinSlim.exe."
+                     FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" />
+
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <TextBox Grid.Column="0" Text="{Binding DataFolderPath}" IsReadOnly="True" />
+            <Button Grid.Column="1" Classes="btn" Command="{Binding OpenDataFolderCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <ctrl:HugeIcon IconName="folder" Width="13" Height="13" Foreground="{StaticResource AccentOrangeBrush}" />
+                <TextBlock Text="Open Data Folder" />
+              </StackPanel>
+            </Button>
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- Updates & About -->
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <TextBlock Text="UPDATES &amp; APPLICATION INFO" FontSize="11" FontWeight="Bold" Foreground="{StaticResource AccentPurpleBrush}" />
+          <TextBlock Text="{Binding UpdateStatusText}" FontSize="12" Foreground="{StaticResource TextPrimaryBrush}" />
+
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Button Classes="btn-primary" Command="{Binding CheckForUpdatesCommand}" IsEnabled="{Binding !IsBusy}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <ctrl:HugeIcon IconName="refresh" Width="13" Height="13" Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock Text="Check GitHub Releases" />
+              </StackPanel>
+            </Button>
+            <Button Classes="btn" Command="{Binding OpenAboutModalCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <ctrl:HugeIcon IconName="info-circle" Width="13" Height="13" Foreground="{StaticResource AccentBlueBrush}" />
+                <TextBlock Text="About WinSlim" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

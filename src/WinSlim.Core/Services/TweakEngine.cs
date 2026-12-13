@@ -1,0 +1,696 @@
+using System.Text.RegularExpressions;
+using WinSlim.Core.Models;
+using WinSlim.Core.Services.Abstractions;
+
+namespace WinSlim.Core.Services;
+
+// Mesin utama pemindaian, dry-run preview, eksekusi tweak, dan rollback deterministik
+public sealed partial class TweakEngine
+{
+    private readonly IRegistryAccessor _registry;
+    private readonly IServiceAccessor _services;
+    private readonly IScheduledTaskAccessor _tasks;
+    private readonly IProcessRunner _processRunner;
+    private readonly PortableStorageService _storage;
+    private readonly LogService _log;
+
+    public TweakEngine(
+        IRegistryAccessor registry,
+        IServiceAccessor services,
+        IScheduledTaskAccessor tasks,
+        IProcessRunner processRunner,
+        PortableStorageService storage,
+        LogService log)
+    {
+        _registry = registry;
+        _services = services;
+        _tasks = tasks;
+        _processRunner = processRunner;
+        _storage = storage;
+        _log = log;
+    }
+
+    public async Task<IReadOnlyList<TweakScanResult>> ScanAllAsync(CancellationToken ct = default)
+    {
+        var activePowerGuid = await GetActivePowerSchemeGuidAsync(ct).ConfigureAwait(false);
+        var tweaks = TweakCatalog.GetAll();
+        var results = new List<TweakScanResult>(tweaks.Count);
+
+        foreach (var tweak in tweaks)
+        {
+            ct.ThrowIfCancellationRequested();
+            results.Add(await ScanTweakInternalAsync(tweak, activePowerGuid, ct).ConfigureAwait(false));
+        }
+
+        return results;
+    }
+
+    public async Task<TweakScanResult> ScanTweakAsync(TweakDefinition tweak, CancellationToken ct = default)
+    {
+        var needsPower = tweak.Operations.Any(o => o.Kind == TweakOperationKind.PowerPlan);
+        var activePowerGuid = needsPower
+            ? await GetActivePowerSchemeGuidAsync(ct).ConfigureAwait(false)
+            : string.Empty;
+
+        return await ScanTweakInternalAsync(tweak, activePowerGuid, ct).ConfigureAwait(false);
+    }
+
+    public async Task<DryRunPreview> BuildDryRunPreviewAsync(
+        IEnumerable<TweakDefinition> tweaks,
+        bool isRevert = false,
+        string? actionTitle = null,
+        CancellationToken ct = default)
+    {
+        var list = tweaks.ToList();
+        var needsPower = list.SelectMany(t => t.Operations).Any(o => o.Kind == TweakOperationKind.PowerPlan);
+        var activePowerGuid = needsPower
+            ? await GetActivePowerSchemeGuidAsync(ct).ConfigureAwait(false)
+            : string.Empty;
+
+        var changes = new List<DryRunChangeItem>();
+        foreach (var tweak in list)
+        {
+            foreach (var op in tweak.Operations)
+            {
+                ct.ThrowIfCancellationRequested();
+                var item = await BuildDryRunItemAsync(tweak, op, isRevert, activePowerGuid, ct).ConfigureAwait(false);
+                changes.Add(item);
+            }
+        }
+
+        return new DryRunPreview
+        {
+            ActionTitle = actionTitle ?? (isRevert ? "Revert Selected Tweaks" : "Apply Selected Tweaks"),
+            IsRevert = isRevert,
+            RequiresReboot = list.Any(t => t.RequiresReboot),
+            RequiresExplorerRestart = list.Any(t => t.RequiresExplorerRestart),
+            ContainsAdvancedTweaks = list.Any(t => t.Risk == RiskLevel.Advanced),
+            Changes = changes
+        };
+    }
+
+    public async Task<BackupSnapshot> CaptureSnapshotAsync(
+        IEnumerable<TweakDefinition> tweaks,
+        string name,
+        string description,
+        CancellationToken ct = default)
+    {
+        var list = tweaks.ToList();
+        var snapshot = new BackupSnapshot
+        {
+            Id = $"snap-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}",
+            Name = name,
+            Description = description,
+            CreatedAtUtc = DateTime.UtcNow,
+            AppVersion = AppMetadata.Version,
+            OsVersion = Environment.OSVersion.VersionString,
+            TweakIds = list.Select(t => t.Id).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+        };
+
+        var seenReg = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenSvc = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenTask = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var powerCaptured = false;
+
+        foreach (var tweak in list)
+        {
+            foreach (var op in tweak.Operations)
+            {
+                ct.ThrowIfCancellationRequested();
+                switch (op.Kind)
+                {
+                    case TweakOperationKind.Registry:
+                        var regKey = $"{op.Hive}|{op.SubKeyPath}|{op.ValueName}";
+                        if (!seenReg.Add(regKey))
+                        {
+                            break;
+                        }
+
+                        var currentReg = _registry.ReadValue(op.Hive, op.SubKeyPath, op.ValueName);
+                        snapshot.RegistryEntries.Add(new RegistrySnapshotEntry
+                        {
+                            Hive = op.Hive,
+                            SubKeyPath = op.SubKeyPath,
+                            ValueName = op.ValueName,
+                            Existed = currentReg.Existed,
+                            ValueKind = currentReg.Existed ? currentReg.ValueKind : op.ValueKind,
+                            OriginalValue = currentReg.Value,
+                            PlannedNewValue = op.ApplyValue
+                        });
+                        break;
+
+                    case TweakOperationKind.Service:
+                        if (!seenSvc.Add(op.ServiceName))
+                        {
+                            break;
+                        }
+
+                        var svcState = _services.GetServiceState(op.ServiceName);
+                        snapshot.ServiceEntries.Add(new ServiceSnapshotEntry
+                        {
+                            ServiceName = op.ServiceName,
+                            Existed = svcState.Exists,
+                            OriginalStartupMode = svcState.StartupMode,
+                            WasRunning = svcState.IsRunning,
+                            PlannedStartupMode = op.ApplyStartupMode
+                        });
+                        break;
+
+                    case TweakOperationKind.ScheduledTask:
+                        if (!seenTask.Add(op.TaskPath))
+                        {
+                            break;
+                        }
+
+                        var taskState = await _tasks.GetTaskStateAsync(op.TaskPath, ct).ConfigureAwait(false);
+                        snapshot.TaskEntries.Add(new ScheduledTaskSnapshotEntry
+                        {
+                            TaskPath = op.TaskPath,
+                            Existed = taskState.Exists,
+                            OriginalEnabled = taskState.IsEnabled,
+                            PlannedEnabled = op.ApplyTaskEnabled
+                        });
+                        break;
+
+                    case TweakOperationKind.PowerPlan:
+                        if (powerCaptured)
+                        {
+                            break;
+                        }
+
+                        var currentGuid = await GetActivePowerSchemeGuidAsync(ct).ConfigureAwait(false);
+                        if (!string.IsNullOrWhiteSpace(currentGuid))
+                        {
+                            snapshot.PowerEntries.Add(new PowerPlanSnapshotEntry
+                            {
+                                OriginalSchemeGuid = currentGuid,
+                                PlannedSchemeGuid = op.PowerSchemeGuid
+                            });
+                            powerCaptured = true;
+                        }
+                        break;
+                }
+            }
+        }
+
+        return snapshot;
+    }
+
+    public async Task<TweakBatchResult> ApplyTweaksAsync(
+        IEnumerable<TweakDefinition> tweaks,
+        bool createAutoBackup = true,
+        string? backupLabel = null,
+        CancellationToken ct = default)
+    {
+        var list = tweaks.ToList();
+        if (list.Count == 0)
+        {
+            return new TweakBatchResult();
+        }
+
+        string? snapshotId = null;
+        if (createAutoBackup)
+        {
+            var snap = await CaptureSnapshotAsync(
+                list,
+                backupLabel ?? $"Auto Backup ({list.Count} tweaks)",
+                $"Automatic deterministic snapshot captured before applying {list.Count} tweak(s).",
+                ct).ConfigureAwait(false);
+
+            var settings = _storage.LoadSettings();
+            _storage.SaveSnapshot(snap, settings.MaxBackupRetention);
+            snapshotId = snap.Id;
+            _log.Info("Backup", $"Saved pre-apply snapshot '{snap.Id}' ({snap.TotalEntries} entries).");
+        }
+
+        var itemResults = new List<TweakItemExecutionResult>(list.Count);
+        foreach (var tweak in list)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                foreach (var op in tweak.Operations)
+                {
+                    await ExecuteOperationAsync(op, isRevert: false, ct).ConfigureAwait(false);
+                }
+
+                itemResults.Add(new TweakItemExecutionResult
+                {
+                    TweakId = tweak.Id,
+                    TweakName = tweak.Name,
+                    Succeeded = true,
+                    Message = "Applied successfully."
+                });
+                _log.Success("TweakEngine", $"Applied tweak: {tweak.Name}");
+            }
+            catch (Exception ex)
+            {
+                itemResults.Add(new TweakItemExecutionResult
+                {
+                    TweakId = tweak.Id,
+                    TweakName = tweak.Name,
+                    Succeeded = false,
+                    Message = ex.Message
+                });
+                _log.Error("TweakEngine", $"Failed to apply '{tweak.Name}': {ex.Message}");
+            }
+        }
+
+        return new TweakBatchResult
+        {
+            BackupSnapshotId = snapshotId,
+            RequiresReboot = list.Any(t => t.RequiresReboot),
+            RequiresExplorerRestart = list.Any(t => t.RequiresExplorerRestart),
+            Items = itemResults
+        };
+    }
+
+    public async Task<TweakBatchResult> RevertTweaksAsync(
+        IEnumerable<TweakDefinition> tweaks,
+        CancellationToken ct = default)
+    {
+        var list = tweaks.ToList();
+        var itemResults = new List<TweakItemExecutionResult>(list.Count);
+
+        foreach (var tweak in list)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                foreach (var op in tweak.Operations)
+                {
+                    await ExecuteOperationAsync(op, isRevert: true, ct).ConfigureAwait(false);
+                }
+
+                itemResults.Add(new TweakItemExecutionResult
+                {
+                    TweakId = tweak.Id,
+                    TweakName = tweak.Name,
+                    Succeeded = true,
+                    Message = "Reverted to default."
+                });
+                _log.Success("TweakEngine", $"Reverted tweak: {tweak.Name}");
+            }
+            catch (Exception ex)
+            {
+                itemResults.Add(new TweakItemExecutionResult
+                {
+                    TweakId = tweak.Id,
+                    TweakName = tweak.Name,
+                    Succeeded = false,
+                    Message = ex.Message
+                });
+                _log.Error("TweakEngine", $"Failed to revert '{tweak.Name}': {ex.Message}");
+            }
+        }
+
+        return new TweakBatchResult
+        {
+            RequiresReboot = list.Any(t => t.RequiresReboot),
+            RequiresExplorerRestart = list.Any(t => t.RequiresExplorerRestart),
+            Items = itemResults
+        };
+    }
+
+    public async Task<SnapshotRestoreResult> RestoreSnapshotAsync(BackupSnapshot snapshot, CancellationToken ct = default)
+    {
+        var restored = 0;
+        var errors = new List<string>();
+
+        foreach (var entry in snapshot.RegistryEntries)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                if (!entry.Existed)
+                {
+                    // Hapus value yang awalnya belum ada agar sistem kembali persis seperti semula
+                    _registry.DeleteValue(entry.Hive, entry.SubKeyPath, entry.ValueName);
+                }
+                else if (entry.OriginalValue is not null)
+                {
+                    _registry.WriteValue(entry.Hive, entry.SubKeyPath, entry.ValueName, entry.ValueKind, entry.OriginalValue);
+                }
+                restored++;
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"Registry {entry.SubKeyPath}\\{entry.ValueName}: {ex.Message}");
+            }
+        }
+
+        foreach (var entry in snapshot.ServiceEntries)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!entry.Existed)
+            {
+                continue;
+            }
+
+            try
+            {
+                _services.SetStartupMode(entry.ServiceName, entry.OriginalStartupMode);
+                if (entry.WasRunning)
+                {
+                    try
+                    {
+                        _services.StartService(entry.ServiceName, TimeSpan.FromSeconds(10));
+                    }
+                    catch
+                    {
+                        // Startup mode sudah pulih; kegagalan start runtime bisa terjadi hingga reboot
+                    }
+                }
+                restored++;
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"Service {entry.ServiceName}: {ex.Message}");
+            }
+        }
+
+        foreach (var entry in snapshot.TaskEntries)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!entry.Existed)
+            {
+                continue;
+            }
+
+            try
+            {
+                await _tasks.SetTaskEnabledAsync(entry.TaskPath, entry.OriginalEnabled, ct).ConfigureAwait(false);
+                restored++;
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"Task {entry.TaskPath}: {ex.Message}");
+            }
+        }
+
+        foreach (var entry in snapshot.PowerEntries)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(entry.OriginalSchemeGuid))
+            {
+                continue;
+            }
+
+            try
+            {
+                await SetActivePowerSchemeGuidAsync(entry.OriginalSchemeGuid, ct).ConfigureAwait(false);
+                restored++;
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"PowerPlan {entry.OriginalSchemeGuid}: {ex.Message}");
+            }
+        }
+
+        if (errors.Count == 0)
+        {
+            _log.Success("Restore", $"Restored snapshot '{snapshot.Id}' ({restored} entries).");
+        }
+        else
+        {
+            _log.Warning("Restore", $"Restored snapshot '{snapshot.Id}' with {errors.Count} error(s).");
+        }
+
+        return new SnapshotRestoreResult
+        {
+            SnapshotId = snapshot.Id,
+            RestoredCount = restored,
+            FailedCount = errors.Count,
+            Errors = errors
+        };
+    }
+
+    public async Task<string> GetActivePowerSchemeGuidAsync(CancellationToken ct = default)
+    {
+        var result = await _processRunner
+            .RunAsync("powercfg.exe", "/GETACTIVESCHEME", TimeSpan.FromSeconds(10), ct)
+            .ConfigureAwait(false);
+
+        if (!result.Succeeded)
+        {
+            return string.Empty;
+        }
+
+        var match = GuidRegex().Match(result.StandardOutput);
+        return match.Success ? match.Value.ToLowerInvariant() : string.Empty;
+    }
+
+    private async Task SetActivePowerSchemeGuidAsync(string guid, CancellationToken ct)
+    {
+        var res = await _processRunner
+            .RunAsync("powercfg.exe", $"/SETACTIVE {guid}", TimeSpan.FromSeconds(10), ct)
+            .ConfigureAwait(false);
+
+        if (!res.Succeeded)
+        {
+            // Jika skema High Performance tersembunyi di perangkat Modern Standby, coba duplikasi dulu
+            await _processRunner
+                .RunAsync("powercfg.exe", $"-duplicatescheme {guid}", TimeSpan.FromSeconds(10), ct)
+                .ConfigureAwait(false);
+
+            var retry = await _processRunner
+                .RunAsync("powercfg.exe", $"/SETACTIVE {guid}", TimeSpan.FromSeconds(10), ct)
+                .ConfigureAwait(false);
+
+            if (!retry.Succeeded)
+            {
+                var err = string.IsNullOrWhiteSpace(retry.StandardError) ? retry.StandardOutput : retry.StandardError;
+                throw new InvalidOperationException($"powercfg failed to activate scheme '{guid}': {err}");
+            }
+        }
+    }
+
+    private async Task<TweakScanResult> ScanTweakInternalAsync(
+        TweakDefinition tweak,
+        string activePowerGuid,
+        CancellationToken ct)
+    {
+        var matched = 0;
+        var total = tweak.Operations.Count;
+
+        foreach (var op in tweak.Operations)
+        {
+            var isApplied = await IsOperationAppliedAsync(op, activePowerGuid, ct).ConfigureAwait(false);
+            if (isApplied)
+            {
+                matched++;
+            }
+        }
+
+        var status = matched == 0
+            ? TweakStatus.Default
+            : matched == total
+                ? TweakStatus.Applied
+                : TweakStatus.Partial;
+
+        var detail = status switch
+        {
+            TweakStatus.Applied => $"All {total}/{total} operations applied",
+            TweakStatus.Partial => $"{matched}/{total} operations applied",
+            _ => "System default"
+        };
+
+        return new TweakScanResult
+        {
+            Definition = tweak,
+            Status = status,
+            MatchedOperations = matched,
+            TotalOperations = total,
+            StatusDetail = detail
+        };
+    }
+
+    private async Task<bool> IsOperationAppliedAsync(
+        TweakOperation op,
+        string activePowerGuid,
+        CancellationToken ct)
+    {
+        switch (op.Kind)
+        {
+            case TweakOperationKind.Registry:
+            {
+                var read = _registry.ReadValue(op.Hive, op.SubKeyPath, op.ValueName);
+                return read.Existed && string.Equals(read.Value, op.ApplyValue, StringComparison.OrdinalIgnoreCase);
+            }
+            case TweakOperationKind.Service:
+            {
+                var svc = _services.GetServiceState(op.ServiceName);
+                if (!svc.Exists)
+                {
+                    return true;
+                }
+
+                return svc.StartupMode == op.ApplyStartupMode;
+            }
+            case TweakOperationKind.ScheduledTask:
+            {
+                var task = await _tasks.GetTaskStateAsync(op.TaskPath, ct).ConfigureAwait(false);
+                if (!task.Exists)
+                {
+                    return true;
+                }
+
+                return task.IsEnabled == op.ApplyTaskEnabled;
+            }
+            case TweakOperationKind.PowerPlan:
+                return !string.IsNullOrWhiteSpace(activePowerGuid)
+                       && string.Equals(activePowerGuid, op.PowerSchemeGuid, StringComparison.OrdinalIgnoreCase);
+            default:
+                return false;
+        }
+    }
+
+    private async Task<DryRunChangeItem> BuildDryRunItemAsync(
+        TweakDefinition tweak,
+        TweakOperation op,
+        bool isRevert,
+        string activePowerGuid,
+        CancellationToken ct)
+    {
+        string currentText;
+        string plannedText;
+        bool willChange;
+
+        switch (op.Kind)
+        {
+            case TweakOperationKind.Registry:
+            {
+                var read = _registry.ReadValue(op.Hive, op.SubKeyPath, op.ValueName);
+                currentText = read.Existed ? (read.Value ?? string.Empty) : "<Not Set>";
+                if (isRevert)
+                {
+                    plannedText = op.DeleteValueOnRevert ? "<Delete Value>" : (op.DefaultValue ?? "<Delete Value>");
+                    willChange = op.DeleteValueOnRevert
+                        ? read.Existed
+                        : !string.Equals(read.Value, op.DefaultValue, StringComparison.OrdinalIgnoreCase);
+                }
+                else
+                {
+                    plannedText = op.ApplyValue ?? string.Empty;
+                    willChange = !read.Existed || !string.Equals(read.Value, op.ApplyValue, StringComparison.OrdinalIgnoreCase);
+                }
+                break;
+            }
+            case TweakOperationKind.Service:
+            {
+                var svc = _services.GetServiceState(op.ServiceName);
+                currentText = svc.Exists ? $"{svc.StartupMode} ({svc.StatusText})" : "<Not Installed>";
+                var targetMode = isRevert ? op.DefaultStartupMode : op.ApplyStartupMode;
+                plannedText = svc.Exists ? targetMode.ToString() : "<Skip: Not Installed>";
+                willChange = svc.Exists && svc.StartupMode != targetMode;
+                break;
+            }
+            case TweakOperationKind.ScheduledTask:
+            {
+                var task = await _tasks.GetTaskStateAsync(op.TaskPath, ct).ConfigureAwait(false);
+                currentText = task.Exists ? (task.IsEnabled ? "Enabled" : "Disabled") : "<Not Found>";
+                var targetEnabled = isRevert ? op.DefaultTaskEnabled : op.ApplyTaskEnabled;
+                plannedText = task.Exists ? (targetEnabled ? "Enabled" : "Disabled") : "<Skip: Not Found>";
+                willChange = task.Exists && task.IsEnabled != targetEnabled;
+                break;
+            }
+            case TweakOperationKind.PowerPlan:
+            {
+                currentText = string.IsNullOrWhiteSpace(activePowerGuid) ? "<Unknown>" : activePowerGuid;
+                var targetGuid = isRevert ? op.DefaultPowerSchemeGuid : op.PowerSchemeGuid;
+                plannedText = targetGuid;
+                willChange = !string.Equals(activePowerGuid, targetGuid, StringComparison.OrdinalIgnoreCase);
+                break;
+            }
+            default:
+                currentText = "<Unknown>";
+                plannedText = "<Unknown>";
+                willChange = false;
+                break;
+        }
+
+        return new DryRunChangeItem
+        {
+            TweakId = tweak.Id,
+            TweakName = tweak.Name,
+            Risk = tweak.Risk,
+            OperationKind = op.Kind,
+            Target = op.GetTargetLabel(),
+            CurrentValue = currentText,
+            PlannedValue = plannedText,
+            WillChange = willChange
+        };
+    }
+
+    private async Task ExecuteOperationAsync(TweakOperation op, bool isRevert, CancellationToken ct)
+    {
+        switch (op.Kind)
+        {
+            case TweakOperationKind.Registry:
+                if (isRevert)
+                {
+                    if (op.DeleteValueOnRevert || op.DefaultValue is null)
+                    {
+                        _registry.DeleteValue(op.Hive, op.SubKeyPath, op.ValueName);
+                    }
+                    else
+                    {
+                        _registry.WriteValue(op.Hive, op.SubKeyPath, op.ValueName, op.ValueKind, op.DefaultValue);
+                    }
+                }
+                else
+                {
+                    _registry.WriteValue(op.Hive, op.SubKeyPath, op.ValueName, op.ValueKind, op.ApplyValue ?? string.Empty);
+                }
+                break;
+
+            case TweakOperationKind.Service:
+            {
+                var state = _services.GetServiceState(op.ServiceName);
+                if (!state.Exists)
+                {
+                    return;
+                }
+
+                var targetMode = isRevert ? op.DefaultStartupMode : op.ApplyStartupMode;
+                _services.SetStartupMode(op.ServiceName, targetMode);
+
+                if (!isRevert && op.StopServiceOnApply && state.IsRunning)
+                {
+                    try
+                    {
+                        _services.StopService(op.ServiceName, TimeSpan.FromSeconds(10));
+                    }
+                    catch
+                    {
+                        // Startup mode sudah diubah menjadi Disabled; stop tertunda saat reboot tetap aman
+                    }
+                }
+                break;
+            }
+
+            case TweakOperationKind.ScheduledTask:
+            {
+                var state = await _tasks.GetTaskStateAsync(op.TaskPath, ct).ConfigureAwait(false);
+                if (!state.Exists)
+                {
+                    return;
+                }
+
+                var targetEnabled = isRevert ? op.DefaultTaskEnabled : op.ApplyTaskEnabled;
+                await _tasks.SetTaskEnabledAsync(op.TaskPath, targetEnabled, ct).ConfigureAwait(false);
+                break;
+            }
+
+            case TweakOperationKind.PowerPlan:
+            {
+                var targetGuid = isRevert ? op.DefaultPowerSchemeGuid : op.PowerSchemeGuid;
+                await SetActivePowerSchemeGuidAsync(targetGuid, ct).ConfigureAwait(false);
+                break;
+            }
+        }
+    }
+
+    [GeneratedRegex(@"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")]
+    private static partial Regex GuidRegex();
+}

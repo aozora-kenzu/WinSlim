@@ -1,0 +1,227 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctrl="using:WinSlim.App.Controls"
+             xmlns:conv="using:WinSlim.App.Converters"
+             x:Class="WinSlim.App.Views.ModalOverlaysView"
+             x:Name="RootModals">
+
+  <Grid>
+
+    <!-- ==================== 1. DRY-RUN PREVIEW MODAL ==================== -->
+    <Border IsVisible="{Binding IsDryRunModalOpen}"
+            Background="{StaticResource ModalBackdropBrush}"
+            ZIndex="100">
+      <Border Classes="card"
+              Width="820"
+              MaxHeight="600"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              Background="{StaticResource BgPanelBrush}"
+              BorderBrush="{StaticResource AccentBlueBrush}"
+              BorderThickness="1"
+              Padding="18">
+        <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <ctrl:HugeIcon IconName="bolt" Width="18" Height="18" Foreground="{StaticResource AccentBlueBrush}" />
+              <TextBlock Text="{Binding ActiveDryRunPreview.ActionTitle}" FontSize="15" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" />
+            </StackPanel>
+            <Button Grid.Column="1" Classes="btn" Width="30" Height="28" Padding="0" Command="{Binding CloseDryRunModalCommand}">
+              <ctrl:HugeIcon IconName="x" Width="13" Height="13" Foreground="{StaticResource TextSecondaryBrush}" />
+            </Button>
+          </Grid>
+
+          <Border Grid.Row="1" Background="{StaticResource BgDarkerBrush}" BorderBrush="{StaticResource BorderMainBrush}"
+                  BorderThickness="1" CornerRadius="5" Padding="10,8">
+            <StackPanel Spacing="3">
+              <TextBlock FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}">
+                <Run Text="Pending system changes: " />
+                <Run Text="{Binding ActiveDryRunPreview.PendingChangesCount}" FontWeight="Bold" Foreground="{StaticResource AccentBlueBrush}" />
+                <Run Text=" operation(s)." />
+              </TextBlock>
+              <TextBlock IsVisible="{Binding ActiveDryRunPreview.RequiresReboot}"
+                         Text="Notice: One or more tweaks require a system reboot to take full effect."
+                         FontSize="11" Foreground="{StaticResource AccentOrangeBrush}" />
+              <TextBlock IsVisible="{Binding ActiveDryRunPreview.ContainsAdvancedTweaks}"
+                         Text="Warning: Selection includes Advanced tweaks. Ensure you understand their impact."
+                         FontSize="11" Foreground="{StaticResource AccentRedBrush}" />
+            </StackPanel>
+          </Border>
+
+          <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding ActiveDryRunPreview.Changes}" Margin="0,0,8,0">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Background="{StaticResource BgDarkerBrush}" BorderBrush="{StaticResource BorderSubtleBrush}"
+                          BorderThickness="1" CornerRadius="4" Padding="10,7" Margin="0,0,0,5">
+                    <StackPanel Spacing="2">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Text="{Binding TweakName}" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
+                        <TextBlock Grid.Column="1" Text="{Binding OperationKind}" FontSize="10" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" />
+                      </Grid>
+                      <TextBlock Text="{Binding Target}" FontSize="10.5" Foreground="{StaticResource AccentBlueBrush}" TextWrapping="Wrap" />
+                      <TextBlock FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}">
+                        <Run Text="Current: " />
+                        <Run Text="{Binding CurrentValue}" Foreground="{StaticResource AccentOrangeBrush}" />
+                        <Run Text="  ->  Planned: " />
+                        <Run Text="{Binding PlannedValue}" Foreground="{StaticResource AccentGreenBrush}" FontWeight="SemiBold" />
+                      </TextBlock>
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+
+          <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <TextBlock Grid.Column="0" VerticalAlignment="Center"
+                       Text="Auto-backup snapshot will be saved before modifying Windows."
+                       FontSize="11" Foreground="{StaticResource TextMutedBrush}" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+              <Button Classes="btn" Command="{Binding CloseDryRunModalCommand}">
+                <TextBlock Text="Cancel" />
+              </Button>
+              <Button Classes="btn-primary" Command="{Binding ConfirmExecuteDryRunCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <ctrl:HugeIcon IconName="check" Width="13" Height="13" Foreground="{StaticResource TextPrimaryBrush}" />
+                  <TextBlock Text="Execute Changes" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </Grid>
+        </Grid>
+      </Border>
+    </Border>
+
+    <!-- ==================== 2. CUSTOM CONFIRMATION MODAL ==================== -->
+    <Border IsVisible="{Binding IsConfirmModalOpen}"
+            Background="{StaticResource ModalBackdropBrush}"
+            ZIndex="110">
+      <Border Classes="card"
+              Width="480"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              Background="{StaticResource BgPanelBrush}"
+              BorderBrush="{StaticResource BorderMainBrush}"
+              BorderThickness="1"
+              Padding="18">
+        <StackPanel Spacing="14">
+          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <ctrl:HugeIcon IconName="alert-triangle" Width="18" Height="18" Foreground="{StaticResource AccentOrangeBrush}" />
+            <TextBlock Text="{Binding ActiveConfirmModal.Title}" FontSize="14.5" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" />
+          </StackPanel>
+
+          <TextBlock Text="{Binding ActiveConfirmModal.Message}" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"
+                     TextWrapping="Wrap" LineHeight="18" />
+
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <Button Classes="btn" Command="{Binding CloseConfirmModalCommand}">
+              <TextBlock Text="Cancel" />
+            </Button>
+            <Button Classes="btn-primary"
+                    Classes.btn-danger="{Binding ActiveConfirmModal.IsDanger}"
+                    Command="{Binding AcceptConfirmModalCommand}">
+              <TextBlock Text="{Binding ActiveConfirmModal.ConfirmLabel}" />
+            </Button>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- ==================== 3. ABOUT MODAL (TANPA GARIS BAWAH) ==================== -->
+    <Border IsVisible="{Binding IsAboutModalOpen}"
+            Background="{StaticResource ModalBackdropBrush}"
+            ZIndex="120">
+      <Border Classes="card"
+              Width="470"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              Background="{StaticResource BgPanelBrush}"
+              BorderBrush="{StaticResource BorderMainBrush}"
+              BorderThickness="1"
+              Padding="20">
+        <StackPanel Spacing="14">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+              <Image Source="avares://WinSlim/Assets/appicon.png" Width="46" Height="46" />
+              <StackPanel Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="{Binding AppTitle}" FontSize="16" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock Text="Portable Windows 10/11 Runtime Debloater" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
+              </StackPanel>
+            </StackPanel>
+            <Button Grid.Column="1" Classes="btn" Width="30" Height="28" Padding="0" VerticalAlignment="Top"
+                    Command="{Binding CloseAboutModalCommand}">
+              <ctrl:HugeIcon IconName="x" Width="13" Height="13" Foreground="{StaticResource TextSecondaryBrush}" />
+            </Button>
+          </Grid>
+
+          <Border Background="{StaticResource BgDarkerBrush}" BorderBrush="{StaticResource BorderSubtleBrush}"
+                  BorderThickness="1" CornerRadius="5" Padding="12">
+            <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="7">
+              <TextBlock Grid.Row="0" Grid.Column="0" Text="Developer" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" />
+              <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding DeveloperName}" FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}" />
+
+              <TextBlock Grid.Row="1" Grid.Column="0" Text="Organization" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" />
+              <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding OrganizationName}" FontSize="11.5" Foreground="{StaticResource TextPrimaryBrush}" />
+
+              <TextBlock Grid.Row="2" Grid.Column="0" Text="Email" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" />
+              <Button Grid.Row="2" Grid.Column="1" Classes="link-clean" HorizontalAlignment="Left"
+                      Content="{Binding DeveloperEmail}"
+                      Command="{Binding OpenUrlCommand}" CommandParameter="mailto:aozora@botsec.dev" />
+
+              <TextBlock Grid.Row="3" Grid.Column="0" Text="Website" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" />
+              <Button Grid.Row="3" Grid.Column="1" Classes="link-clean" HorizontalAlignment="Left"
+                      Content="{Binding DeveloperWebsite}"
+                      Command="{Binding OpenUrlCommand}" CommandParameter="{Binding DeveloperWebsite}" />
+
+              <TextBlock Grid.Row="4" Grid.Column="0" Text="Telegram" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" />
+              <Button Grid.Row="4" Grid.Column="1" Classes="link-clean" HorizontalAlignment="Left"
+                      Content="{Binding DeveloperTelegram}"
+                      Command="{Binding OpenUrlCommand}" CommandParameter="{Binding DeveloperTelegram}" />
+
+              <TextBlock Grid.Row="5" Grid.Column="0" Text="Repository" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" />
+              <Button Grid.Row="5" Grid.Column="1" Classes="link-clean" HorizontalAlignment="Left"
+                      Content="{Binding RepositoryUrl}"
+                      Command="{Binding OpenUrlCommand}" CommandParameter="{Binding RepositoryUrl}" />
+            </Grid>
+          </Border>
+
+          <TextBlock Text="{Binding LicenseText}" FontSize="11" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" />
+
+          <Button Classes="btn-primary" HorizontalAlignment="Right" Command="{Binding CloseAboutModalCommand}">
+            <TextBlock Text="Close" />
+          </Button>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- ==================== 4. TOAST OVERLAY (IN-APP) ==================== -->
+    <ItemsControl ItemsSource="{Binding Toasts}"
+                  HorizontalAlignment="Right"
+                  VerticalAlignment="Bottom"
+                  Margin="0,0,16,36"
+                  ZIndex="150">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate>
+          <Border Width="340" Margin="0,6,0,0" Padding="12,10" CornerRadius="6"
+                  Background="{StaticResource BgPanelBrush}"
+                  BorderBrush="{Binding Severity, Converter={x:Static conv:StatusConverters.LogLevelToBrush}}"
+                  BorderThickness="1">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <StackPanel Grid.Column="0" Spacing="2">
+                <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="Bold"
+                           Foreground="{Binding Severity, Converter={x:Static conv:StatusConverters.LogLevelToBrush}}" />
+                <TextBlock Text="{Binding Message}" FontSize="11" Foreground="{StaticResource TextPrimaryBrush}" TextWrapping="Wrap" />
+              </StackPanel>
+              <Button Grid.Column="1" Classes="link-clean" VerticalAlignment="Top"
+                      Command="{Binding #RootModals.DataContext.DismissToastCommand}" CommandParameter="{Binding}">
+                <ctrl:HugeIcon IconName="x" Width="12" Height="12" Foreground="{StaticResource TextMutedBrush}" />
+              </Button>
+            </Grid>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
+  </Grid>
+</UserControl>

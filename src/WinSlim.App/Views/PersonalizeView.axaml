@@ -1,0 +1,181 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctrl="using:WinSlim.App.Controls"
+             x:Class="WinSlim.App.Views.PersonalizeView">
+
+  <UserControl.Resources>
+    <DataTemplate x:Key="PersonalizeRowTemplate">
+      <Border Background="{StaticResource BgDarkerBrush}"
+              BorderBrush="{StaticResource BorderSubtleBrush}"
+              BorderThickness="1"
+              CornerRadius="5"
+              Padding="11,8"
+              Margin="0,0,0,6">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"
+                         Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" />
+              <Border Background="{StaticResource BgPanelBrush}"
+                      BorderBrush="{StaticResource BorderMainBrush}"
+                      BorderThickness="1" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+                <TextBlock Text="{Binding ApplyHint}" FontSize="9" Foreground="{StaticResource TextMutedBrush}" />
+              </Border>
+            </StackPanel>
+            <TextBlock Text="{Binding Description}" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"
+                       TextWrapping="Wrap" LineHeight="15.5" />
+          </StackPanel>
+
+          <ToggleSwitch Grid.Column="1"
+                        IsChecked="{Binding IsEnabled, Mode=TwoWay}"
+                        VerticalAlignment="Center"
+                        Margin="0" />
+        </Grid>
+      </Border>
+    </DataTemplate>
+  </UserControl.Resources>
+
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+    <StackPanel Spacing="14" Margin="18,16,18,20">
+
+      <!-- Header -->
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <StackPanel Grid.Column="0" Spacing="2">
+          <TextBlock Text="Personalize &amp; Windows Shell" FontSize="17" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
+          <TextBlock Text="Instant live toggles for Dark Theme, Classic Windows 11 Context Menu, Taskbar layout, File Explorer, and daily QoL."
+                     FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Border Background="{StaticResource BgPanelBrush}" BorderBrush="{StaticResource BorderMainBrush}"
+                  BorderThickness="1" CornerRadius="5" Padding="10,0" Height="30">
+            <TextBlock VerticalAlignment="Center" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}">
+              <Run Text="Active: " />
+              <Run Text="{Binding PersonalizeActiveCount}" FontWeight="Bold" Foreground="{StaticResource AccentGreenBrush}" />
+              <Run Text="/" />
+              <Run Text="{Binding PersonalizeTotalCount}" />
+            </TextBlock>
+          </Border>
+          <Button Classes="btn" Command="{Binding ScanPersonalizeCommand}" IsEnabled="{Binding !IsBusy}">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <ctrl:HugeIcon IconName="refresh" Width="13" Height="13" Foreground="{StaticResource AccentBlueBrush}" />
+              <TextBlock Text="Refresh" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Button Classes="btn" Command="{Binding RequestRestartExplorerCommand}" IsEnabled="{Binding !IsBusy}">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <ctrl:HugeIcon IconName="activity" Width="13" Height="13" Foreground="{StaticResource AccentOrangeBrush}" />
+              <TextBlock Text="Restart Explorer" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Button Classes="btn-danger" Command="{Binding RequestResetPersonalizeDefaultsCommand}" IsEnabled="{Binding !IsBusy}">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <ctrl:HugeIcon IconName="undo" Width="13" Height="13" Foreground="{StaticResource AccentRedBrush}" />
+              <TextBlock Text="Reset Defaults" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </Grid>
+
+      <!-- Banner pengingat Restart Explorer saat opsi shell berubah -->
+      <Border Classes="card"
+              IsVisible="{Binding PendingExplorerRestartBanner}"
+              Background="{StaticResource AccentOrangeSoftBrush}"
+              BorderBrush="{StaticResource AccentOrangeBrush}">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+          <ctrl:HugeIcon Grid.Column="0" IconName="activity" Width="18" Height="18"
+                         Foreground="{StaticResource AccentOrangeBrush}" VerticalAlignment="Center" />
+          <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+            <TextBlock Text="Restart Windows Explorer to Apply Shell Changes" FontSize="12" FontWeight="Bold" Foreground="{StaticResource AccentYellowBrush}" />
+            <TextBlock Text="One or more Theme, Taskbar, or Context Menu toggles were updated. Click Restart Explorer Now to refresh the desktop immediately."
+                       FontSize="11" Foreground="{StaticResource TextPrimaryBrush}" TextWrapping="Wrap" />
+          </StackPanel>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Button Classes="btn-primary" Command="{Binding RequestRestartExplorerCommand}">
+              <TextBlock Text="Restart Explorer Now" />
+            </Button>
+            <Button Classes="btn" Command="{Binding DismissExplorerRestartBannerCommand}" Padding="8,0">
+              <ctrl:HugeIcon IconName="x" Width="12" Height="12" Foreground="{StaticResource TextSecondaryBrush}" />
+            </Button>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- 2 Kolom Seimbang (4 Grup Kartu) -->
+      <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
+
+        <!-- KOLOM KIRI: Theme & Visuals (4) + File Explorer & Context Menu (6) -->
+        <StackPanel Grid.Column="0" Spacing="14">
+
+          <Border Classes="card">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Spacing="1">
+                  <TextBlock Text="THEME &amp; VISUALS" FontSize="11" FontWeight="Bold" Foreground="{StaticResource AccentPurpleBrush}" />
+                  <TextBlock Text="Dark Mode, DWM transparency, animations, and lock screen." FontSize="11" Foreground="{StaticResource TextMutedBrush}" />
+                </StackPanel>
+                <ctrl:HugeIcon Grid.Column="1" IconName="sparkles" Width="15" Height="15" Foreground="{StaticResource AccentPurpleBrush}" VerticalAlignment="Center" />
+              </Grid>
+
+              <ItemsControl ItemsSource="{Binding PersonalizeThemeItems}"
+                            ItemTemplate="{StaticResource PersonalizeRowTemplate}" />
+            </StackPanel>
+          </Border>
+
+          <Border Classes="card">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Spacing="1">
+                  <TextBlock Text="FILE EXPLORER &amp; CONTEXT MENU" FontSize="11" FontWeight="Bold" Foreground="{StaticResource AccentBlueBrush}" />
+                  <TextBlock Text="Classic Windows 11 right-click menu, extensions, hidden files, and compact view." FontSize="11" Foreground="{StaticResource TextMutedBrush}" />
+                </StackPanel>
+                <ctrl:HugeIcon Grid.Column="1" IconName="folder" Width="15" Height="15" Foreground="{StaticResource AccentBlueBrush}" VerticalAlignment="Center" />
+              </Grid>
+
+              <ItemsControl ItemsSource="{Binding PersonalizeExplorerItems}"
+                            ItemTemplate="{StaticResource PersonalizeRowTemplate}" />
+            </StackPanel>
+          </Border>
+
+        </StackPanel>
+
+        <!-- KOLOM KANAN: Taskbar & Start Menu (8) + Usability & Quality-of-Life (3) -->
+        <StackPanel Grid.Column="1" Spacing="14">
+
+          <Border Classes="card">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Spacing="1">
+                  <TextBlock Text="TASKBAR &amp; START MENU" FontSize="11" FontWeight="Bold" Foreground="{StaticResource AccentGreenBrush}" />
+                  <TextBlock Text="Left-aligned taskbar, clock seconds, End Task, and decluttered Start." FontSize="11" Foreground="{StaticResource TextMutedBrush}" />
+                </StackPanel>
+                <ctrl:HugeIcon Grid.Column="1" IconName="dashboard" Width="15" Height="15" Foreground="{StaticResource AccentGreenBrush}" VerticalAlignment="Center" />
+              </Grid>
+
+              <ItemsControl ItemsSource="{Binding PersonalizeTaskbarItems}"
+                            ItemTemplate="{StaticResource PersonalizeRowTemplate}" />
+            </StackPanel>
+          </Border>
+
+          <Border Classes="card">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Spacing="1">
+                  <TextBlock Text="USABILITY &amp; QUALITY-OF-LIFE" FontSize="11" FontWeight="Bold" Foreground="{StaticResource AccentOrangeBrush}" />
+                  <TextBlock Text="Disable Sticky Keys popup, verbose boot status, and local Start search." FontSize="11" Foreground="{StaticResource TextMutedBrush}" />
+                </StackPanel>
+                <ctrl:HugeIcon Grid.Column="1" IconName="sliders" Width="15" Height="15" Foreground="{StaticResource AccentOrangeBrush}" VerticalAlignment="Center" />
+              </Grid>
+
+              <ItemsControl ItemsSource="{Binding PersonalizeUsabilityItems}"
+                            ItemTemplate="{StaticResource PersonalizeRowTemplate}" />
+            </StackPanel>
+          </Border>
+
+        </StackPanel>
+
+      </Grid>
+
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

@@ -1,0 +1,101 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctrl="using:WinSlim.App.Controls"
+             xmlns:conv="using:WinSlim.App.Converters"
+             x:Class="WinSlim.App.Views.TweaksView">
+
+  <Grid RowDefinitions="Auto,Auto,*" Margin="18,14,18,14" RowSpacing="10">
+
+    <!-- Header & Batch Actions -->
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+      <StackPanel Grid.Column="0" Spacing="2">
+        <TextBlock Text="System Tweaks &amp; Debloat Catalog" FontSize="16" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
+        <TextBlock Text="Filter by category, risk level, or live status. All changes preview exact Registry/Service/Task diffs."
+                   FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
+      </StackPanel>
+
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <Button Classes="btn" Command="{Binding SelectAllSafeTweaksCommand}" IsEnabled="{Binding !IsBusy}">
+          <TextBlock Text="Select Safe" />
+        </Button>
+        <Button Classes="btn" Command="{Binding ClearTweakSelectionCommand}" IsEnabled="{Binding !IsBusy}">
+          <TextBlock Text="Clear" />
+        </Button>
+        <Button Classes="btn-danger" Command="{Binding PreviewRevertSelectedTweaksCommand}" IsEnabled="{Binding !IsBusy}">
+          <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+            <ctrl:HugeIcon IconName="undo" Width="13" Height="13" Foreground="{StaticResource AccentRedBrush}" />
+            <TextBlock Text="Revert Selected" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+        <Button Classes="btn-primary" Command="{Binding PreviewApplySelectedTweaksCommand}" IsEnabled="{Binding !IsBusy}">
+          <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+            <ctrl:HugeIcon IconName="bolt" Width="13" Height="13" Foreground="{StaticResource TextPrimaryBrush}" />
+            <TextBlock Text="{Binding SelectedTweaksCount, StringFormat=Preview &amp; Apply ({0})}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
+    </Grid>
+
+    <!-- Filter Bar -->
+    <Border Grid.Row="1" Classes="card" Padding="10">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="8">
+        <TextBox Grid.Column="0" Text="{Binding TweakSearchText}" PlaceholderText="Search tweaks by name, tag, or ID..." />
+        <ComboBox Grid.Column="1" Width="185" ItemsSource="{Binding CategoryFilters}" SelectedItem="{Binding SelectedCategoryFilter}" />
+        <ComboBox Grid.Column="2" Width="130" ItemsSource="{Binding RiskFilters}" SelectedItem="{Binding SelectedRiskFilter}" />
+        <ComboBox Grid.Column="3" Width="130" ItemsSource="{Binding StatusFilters}" SelectedItem="{Binding SelectedStatusFilter}" />
+        <Button Grid.Column="4" Classes="btn" Command="{Binding RescanSystemCommand}" IsEnabled="{Binding !IsBusy}" ToolTip.Tip="Rescan all tweaks">
+          <ctrl:HugeIcon IconName="refresh" Width="14" Height="14" Foreground="{StaticResource AccentBlueBrush}" />
+        </Button>
+      </Grid>
+    </Border>
+
+    <!-- Daftar Tweak -->
+    <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <ItemsControl ItemsSource="{Binding FilteredTweaks}" Margin="0,0,8,0">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Border Classes="row-card" Margin="0,0,0,7">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" VerticalAlignment="Center" />
+
+                <StackPanel Grid.Column="1" Spacing="3">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
+                    <Border Background="{StaticResource BgDarkerBrush}" BorderBrush="{StaticResource BorderMainBrush}"
+                            BorderThickness="1" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding CategoryName}" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" />
+                    </Border>
+                    <Border Background="{StaticResource BgDarkerBrush}"
+                            BorderBrush="{Binding Risk, Converter={x:Static conv:StatusConverters.RiskToBrush}}"
+                            BorderThickness="1" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding RiskLabel}" FontSize="10" FontWeight="Bold"
+                                 Foreground="{Binding Risk, Converter={x:Static conv:StatusConverters.RiskToBrush}}" />
+                    </Border>
+                    <Border Background="{StaticResource BgDarkerBrush}" BorderBrush="{StaticResource BorderSubtleBrush}"
+                            BorderThickness="1" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding RebootHint}" FontSize="9.5" Foreground="{StaticResource TextMutedBrush}" />
+                    </Border>
+                  </StackPanel>
+
+                  <TextBlock Text="{Binding Description}" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding ImpactSummary}" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="3" MinWidth="130">
+                  <Border HorizontalAlignment="Right" Background="{StaticResource BgDarkerBrush}"
+                          BorderBrush="{Binding Status, Converter={x:Static conv:StatusConverters.StatusToBrush}}"
+                          BorderThickness="1" CornerRadius="4" Padding="8,2">
+                    <TextBlock Text="{Binding Status}" FontSize="10.5" FontWeight="Bold"
+                               Foreground="{Binding Status, Converter={x:Static conv:StatusConverters.StatusToBrush}}" />
+                  </Border>
+                  <TextBlock Text="{Binding StatusDetail}" FontSize="10" Foreground="{StaticResource TextMutedBrush}" HorizontalAlignment="Right" />
+                </StackPanel>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+
+  </Grid>
+</UserControl>
