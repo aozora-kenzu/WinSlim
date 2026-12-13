@@ -28,6 +28,10 @@ Built with <strong>.NET 10</strong> + <strong>Avalonia UI 12</strong> &middot; Z
   <a href="https://botsec.dev"><img src="https://badges.botsec.dev/badge/Website-58a6ff?logo=googlechrome&amp;logoColor=white" alt="Website" /></a>
 </p>
 
+<br />
+
+<img src="docs/screenshots/overview.png" alt="WinSlim System Overview" width="900" />
+
 </div>
 
 ---
@@ -37,6 +41,20 @@ Built with <strong>.NET 10</strong> + <strong>Avalonia UI 12</strong> &middot; Z
 **WinSlim v1** is a fast, 100% portable single-executable Windows 10/11 desktop utility for safely debloating telemetry, disabling unnecessary background services and scheduled tasks, managing UWP/Provisioned apps, and tuning system performance using **native Windows APIs** (`Microsoft.Win32.Registry`, Win32 SCM `advapi32.dll`, `ServiceController`, `schtasks.exe`, and `powercfg.exe`).
 
 Compiled natively on **.NET 10** and **Avalonia UI 12**, WinSlim runs with zero WebView2/Electron bloat, zero `%AppData%` footprint, and mandatory `requireAdministrator` elevation. Every tweak batch displays an exact **Dry-Run Preview** and automatically captures a **deterministic JSON rollback snapshot** inside `data/backups/` before modifying Windows.
+
+---
+
+## Screenshots
+
+| System Overview (`Overview` — Metrics & Presets) | System Tweaks (`Tweaks` — 40 Curated Optimizations) |
+| :---: | :---: |
+| <img src="docs/screenshots/overview.png" alt="System Overview and Curated Presets" /> | <img src="docs/screenshots/tweaks.png" alt="System Tweaks and Debloat Catalog" /> |
+| **Personalize (`Personalize` — 21 Live Shell Toggles)** | **UWP & Provisioned Apps (`Apps` — Protected Allowlist)** |
+| <img src="docs/screenshots/personalize.png" alt="Personalize and Windows Shell Toggles" /> | <img src="docs/screenshots/apps.png" alt="UWP and Provisioned Apps Manager" /> |
+| **Windows Defender Control (`Defender` — Tuning & Exclusions)** | **Services & Scheduled Tasks (`Services & Tasks`)** |
+| <img src="docs/screenshots/defender.png" alt="Windows Defender Control and Exclusions" /> | <img src="docs/screenshots/services-tasks.png" alt="Windows Services and Scheduled Tasks" /> |
+| **Backups & Profiles (`Backups` — Deterministic Rollback)** | **Settings & Resizable Live Logs (`Settings` + Live Logs Dock)** |
+| <img src="docs/screenshots/backups.png" alt="Backups, Rollback Snapshots and Profiles" /> | <img src="docs/screenshots/settings-logs.png" alt="Settings and Resizable Live Logs Dock" /> |
 
 ---
 
@@ -139,6 +157,8 @@ WinSlim/
 ├── LICENSE
 ├── README.md
 ├── WinSlim.slnx
+├── docs/
+│   └── screenshots/
 ├── scripts/
 │   ├── generate-icon.ps1
 │   └── publish.ps1
