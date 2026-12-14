@@ -11,7 +11,7 @@ public sealed class PersonalizeServiceTests
     public void Catalog_ShouldCoverAllFourPersonalizeGroupsWithUniqueIds()
     {
         var all = PersonalizeService.GetAllOptions();
-        Assert.Equal(21, all.Count);
+        Assert.Equal(36, all.Count);
         Assert.Equal(all.Count, all.Select(o => o.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count());
 
         foreach (var group in Enum.GetValues<PersonalizeGroup>())
@@ -84,5 +84,75 @@ public sealed class PersonalizeServiceTests
         var resetRes = service.ResetAllToDefaults();
         Assert.True(resetRes.Succeeded);
         Assert.All(service.ScanAll(), s => Assert.False(s.IsEnabled));
+    }
+
+    [Fact]
+    public void SetOptionEnabledAndReset_WithAutoBackup_ShouldSaveDeterministicSnapshots()
+    {
+        using var temp = new TempDirectoryScope();
+        var paths = new PortablePaths(temp.Path);
+        var storage = new PortableStorageService(paths);
+        var log = new LogService(paths);
+        var reg = new InMemoryRegistryAccessor();
+        var service = new PersonalizeService(reg, log, storage);
+
+        var classicMenu = PersonalizeService.GetById("pers-classic-context-menu")!;
+        var enableRes = service.SetOptionEnabled(classicMenu, true, createAutoBackup: true);
+        Assert.True(enableRes.Succeeded);
+
+        var snapshotsAfterEnable = storage.ListSnapshots();
+        Assert.Single(snapshotsAfterEnable);
+        Assert.NotEmpty(snapshotsAfterEnable[0].RegistryEntries);
+        Assert.Equal(@"Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}", snapshotsAfterEnable[0].RegistryEntries[0].DeleteSubKeyTreeOnRestore);
+
+        var resetRes = service.ResetAllToDefaults(createAutoBackup: true);
+        Assert.True(resetRes.Succeeded);
+        Assert.Equal(2, storage.ListSnapshots().Count);
+    }
+
+    [Fact]
+    public void AdaptedAtlasPersonalizeOptions_ShouldToggleAndRevertCleanly()
+    {
+        using var temp = new TempDirectoryScope();
+        var log = new LogService(new PortablePaths(temp.Path));
+        var reg = new InMemoryRegistryAccessor();
+        var service = new PersonalizeService(reg, log);
+
+        var gallery = PersonalizeService.GetById("pers-hide-explorer-gallery")!;
+        Assert.True(service.SetOptionEnabled(gallery, true).Succeeded);
+        Assert.Equal("0", reg.ReadValue(RegistryRootHive.CurrentUser, @"Software\Classes\CLSID\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}", "System.IsPinnedToNameSpaceTree").Value);
+        Assert.True(service.SetOptionEnabled(gallery, false).Succeeded);
+        Assert.False(reg.Contains(RegistryRootHive.CurrentUser, @"Software\Classes\CLSID\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}", "System.IsPinnedToNameSpaceTree"));
+
+        var shortcutSuffix = PersonalizeService.GetById("pers-remove-shortcut-suffix")!;
+        Assert.True(service.SetOptionEnabled(shortcutSuffix, true).Succeeded);
+        Assert.Equal("%s.lnk", reg.ReadValue(RegistryRootHive.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Explorer\NamingTemplates", "ShortcutNameTemplate").Value);
+        Assert.True(service.SetOptionEnabled(shortcutSuffix, false).Succeeded);
+        Assert.False(reg.Contains(RegistryRootHive.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Explorer\NamingTemplates", "ShortcutNameTemplate"));
+
+        var recent = PersonalizeService.GetById("pers-hide-recent-items")!;
+        Assert.True(service.SetOptionEnabled(recent, true).Succeeded);
+        Assert.True(service.IsOptionEnabled(recent));
+        Assert.True(service.SetOptionEnabled(recent, false).Succeeded);
+        Assert.False(service.IsOptionEnabled(recent));
+        Assert.Equal("1", reg.ReadValue(RegistryRootHive.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Explorer", "ShowRecent").Value);
+
+        var spotlight = PersonalizeService.GetById("pers-hide-desktop-spotlight")!;
+        Assert.True(service.SetOptionEnabled(spotlight, true).Succeeded);
+        Assert.Equal("1", reg.ReadValue(RegistryRootHive.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel", "{2cc5ca98-6485-489a-920e-b3e88a6ccce3}").Value);
+        Assert.True(service.SetOptionEnabled(spotlight, false).Succeeded);
+        Assert.False(reg.Contains(RegistryRootHive.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel", "{2cc5ca98-6485-489a-920e-b3e88a6ccce3}"));
+
+        var menuLimit = PersonalizeService.GetById("pers-raise-context-menu-limit")!;
+        Assert.True(service.SetOptionEnabled(menuLimit, true).Succeeded);
+        Assert.Equal("100", reg.ReadValue(RegistryRootHive.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Explorer", "MultipleInvokePromptMinimum").Value);
+        Assert.True(service.SetOptionEnabled(menuLimit, false).Succeeded);
+        Assert.False(reg.Contains(RegistryRootHive.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Explorer", "MultipleInvokePromptMinimum"));
+
+        var sudo = PersonalizeService.GetById("pers-enable-win11-sudo")!;
+        Assert.True(service.SetOptionEnabled(sudo, true).Succeeded);
+        Assert.Equal("3", reg.ReadValue(RegistryRootHive.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Sudo", "Enabled").Value);
+        Assert.True(service.SetOptionEnabled(sudo, false).Succeeded);
+        Assert.Equal("0", reg.ReadValue(RegistryRootHive.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Sudo", "Enabled").Value);
     }
 }

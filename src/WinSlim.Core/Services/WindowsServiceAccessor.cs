@@ -104,7 +104,10 @@ public sealed class WindowsServiceAccessor : IServiceAccessor
                     try
                     {
                         Marshal.StructureToPtr(delayedInfo, ptr, false);
-                        ChangeServiceConfig2W(svc, ServiceConfigDelayedAutoStartInfo, ptr);
+                        if (!ChangeServiceConfig2W(svc, ServiceConfigDelayedAutoStartInfo, ptr))
+                        {
+                            throw new Win32Exception(Marshal.GetLastWin32Error(), $"Failed to update delayed auto-start for '{serviceName}'.");
+                        }
                     }
                     finally
                     {
@@ -126,8 +129,14 @@ public sealed class WindowsServiceAccessor : IServiceAccessor
     public void StopService(string serviceName, TimeSpan timeout)
     {
         using var sc = new ServiceController(serviceName);
-        if (sc.Status is ServiceControllerStatus.Stopped or ServiceControllerStatus.StopPending)
+        if (sc.Status == ServiceControllerStatus.Stopped)
         {
+            return;
+        }
+
+        if (sc.Status == ServiceControllerStatus.StopPending)
+        {
+            sc.WaitForStatus(ServiceControllerStatus.Stopped, timeout);
             return;
         }
 
@@ -141,8 +150,14 @@ public sealed class WindowsServiceAccessor : IServiceAccessor
     public void StartService(string serviceName, TimeSpan timeout)
     {
         using var sc = new ServiceController(serviceName);
-        if (sc.Status is ServiceControllerStatus.Running or ServiceControllerStatus.StartPending)
+        if (sc.Status == ServiceControllerStatus.Running)
         {
+            return;
+        }
+
+        if (sc.Status == ServiceControllerStatus.StartPending)
+        {
+            sc.WaitForStatus(ServiceControllerStatus.Running, timeout);
             return;
         }
 

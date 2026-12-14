@@ -43,9 +43,9 @@ public sealed class App : Application
             var engine = new TweakEngine(registry, services, tasks, processRunner, storage, log);
             var backupService = new BackupRestoreService(storage, engine, log);
             var restorePointService = new WindowsRestorePointService(processRunner, log);
-            var appxService = new AppxManagerService(processRunner, log);
+            var appxService = new AppxManagerService(processRunner, log, registry);
             var defenderService = new WindowsDefenderService(processRunner, registry, services, engine, log);
-            var personalizeService = new PersonalizeService(registry, log);
+            var personalizeService = new PersonalizeService(registry, log, storage);
             var systemInfoService = new SystemInfoService();
 
             var handler = new SocketsHttpHandler

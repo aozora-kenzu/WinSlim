@@ -15,6 +15,7 @@ public sealed class AppxManagerService
 {
     private readonly IProcessRunner _processRunner;
     private readonly LogService _log;
+    private readonly IRegistryAccessor? _registry;
 
     // Allowlist paket sistem kritis sesuai AGENTS.md yang tidak boleh dihapus secara batch
     private static readonly string[] ProtectedExactNames =
@@ -84,13 +85,30 @@ public sealed class AppxManagerService
             ["Microsoft.GamingApp"] = ("Xbox App", "Gaming", "9MV0B5HZVK9Z"),
             ["Microsoft.XboxGamingOverlay"] = ("Xbox Game Bar", "Gaming", "9NZKPSTSNW4P"),
             ["Microsoft.XboxSpeechToTextOverlay"] = ("Xbox Speech Overlay", "Gaming", null),
-            ["Microsoft.Xbox.TCUI"] = ("Xbox TCUI", "Gaming", null)
+            ["Microsoft.Xbox.TCUI"] = ("Xbox TCUI", "Gaming", null),
+            ["Microsoft.Copilot"] = ("Microsoft Copilot", "AI & Promotions", "9NHT9RB2F4HD"),
+            ["MSTeams"] = ("Microsoft Teams (New)", "Communication", "XP8BT8DW290MPQ"),
+            ["MicrosoftTeams"] = ("Microsoft Teams (Legacy)", "Communication", null),
+            ["Microsoft.OutlookForWindows"] = ("Outlook for Windows (New)", "Communication", "9NRX63209R7B"),
+            ["Microsoft.Windows.DevHome"] = ("Dev Home", "Developer Promo", "9N8MHTPHNGVV"),
+            ["MicrosoftCorporationII.MicrosoftFamily"] = ("Microsoft Family Safety", "Promotions", "9PDJDJS743XF"),
+            ["microsoft.windowscommunicationsapps"] = ("Mail & Calendar", "Communication", null),
+            ["Microsoft.MSPaint"] = ("Paint 3D", "Creative", null),
+            ["Microsoft.Office.OneNote"] = ("OneNote for Windows 10", "Productivity", null),
+            ["Microsoft.XboxApp"] = ("Xbox Console Companion", "Gaming", null),
+            ["Microsoft.StartExperiencesApp"] = ("Start Experiences Feed", "Promotions", null),
+            ["Microsoft.WidgetsPlatformRuntime"] = ("Widgets Platform Runtime", "News & Feeds", null),
+            ["MicrosoftWindows.CrossDevice"] = ("Cross Device Experience", "Communication", null),
+            ["Microsoft.Whiteboard"] = ("Microsoft Whiteboard", "Productivity", "9MSPC6MP8FM4"),
+            ["Microsoft.MicrosoftPowerBIForWindows"] = ("Power BI", "Productivity", "9NBLGGH3L881"),
+            ["OutlookPWA"] = ("Outlook Web App (PWA)", "Communication", null)
         };
 
-    public AppxManagerService(IProcessRunner processRunner, LogService log)
+    public AppxManagerService(IProcessRunner processRunner, LogService log, IRegistryAccessor? registry = null)
     {
         _processRunner = processRunner;
         _log = log;
+        _registry = registry;
     }
 
     public static bool IsProtectedPackage(string packageName)
@@ -115,7 +133,8 @@ public sealed class AppxManagerService
         string version,
         bool isProvisioned,
         bool isFramework = false,
-        bool nonRemovable = false)
+        bool nonRemovable = false,
+        string packageFamilyName = "")
     {
         var isProtected = isFramework || nonRemovable || IsProtectedPackage(name);
         string protectionReason = string.Empty;
@@ -159,6 +178,7 @@ public sealed class AppxManagerService
         {
             Name = name,
             PackageFullName = packageFullName,
+            PackageFamilyName = packageFamilyName,
             DisplayName = displayName,
             Publisher = publisher,
             Version = version,
@@ -175,11 +195,14 @@ public sealed class AppxManagerService
         const string script =
             "$ErrorActionPreference = 'SilentlyContinue'; " +
             "$prov = @{}; " +
-            "foreach ($p in (Get-AppxProvisionedPackage -Online)) { $prov[$p.DisplayName] = $true }; " +
-            "$items = Get-AppxPackage | Where-Object { $_.SignatureKind -ne 'System' -or $_.IsFramework -eq $false } | ForEach-Object { " +
+            "foreach ($p in (Get-AppxProvisionedPackage -Online)) { if ($p.DisplayName) { $prov[$p.DisplayName] = $true } }; " +
+            "$raw = @(Get-AppxPackage -AllUsers); " +
+            "if ($raw.Count -eq 0) { $raw = @(Get-AppxPackage) }; " +
+            "$items = $raw | Where-Object { $_.SignatureKind -ne 'System' -or $_.IsFramework -eq $false } | ForEach-Object { " +
             "  [PSCustomObject]@{ " +
             "    Name = $_.Name; " +
             "    PackageFullName = $_.PackageFullName; " +
+            "    PackageFamilyName = $_.PackageFamilyName; " +
             "    Publisher = $_.Publisher; " +
             "    Version = [string]$_.Version; " +
             "    IsFramework = [bool]$_.IsFramework; " +
@@ -189,14 +212,14 @@ public sealed class AppxManagerService
             "}; " +
             "$items | ConvertTo-Json -Compress";
 
-        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
         var res = await _processRunner
-            .RunAsync("powershell.exe", $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {encoded}", TimeSpan.FromSeconds(60), ct)
+            .RunAsync("powershell.exe", PowerShellHelper.BuildArguments(script), TimeSpan.FromSeconds(60), ct)
             .ConfigureAwait(false);
 
         if (!res.Succeeded || string.IsNullOrWhiteSpace(res.StandardOutput))
         {
-            _log.Warning("Appx", $"Unable to enumerate UWP packages: {res.StandardError}");
+            var err = PowerShellHelper.ExtractError(res, "No UWP packages returned.");
+            _log.Warning("Appx", $"Unable to enumerate UWP packages: {err}");
             return [];
         }
 
@@ -250,23 +273,47 @@ public sealed class AppxManagerService
                 continue;
             }
 
-            var safeName = pkg.Name.Replace("'", string.Empty);
-            var safeFull = pkg.PackageFullName.Replace("'", string.Empty);
+            var escapedName = PowerShellHelper.EscapeSingleQuoted(pkg.Name);
+            var escapedFull = PowerShellHelper.EscapeSingleQuoted(pkg.PackageFullName);
+            var escapedFamily = PowerShellHelper.EscapeSingleQuoted(pkg.PackageFamilyName);
             var script = new StringBuilder();
             script.Append("$ErrorActionPreference = 'Stop'; ");
-            script.Append($"Get-AppxPackage -AllUsers -Name '{safeName}' | Remove-AppxPackage -AllUsers -ErrorAction SilentlyContinue; ");
-            if (!string.IsNullOrWhiteSpace(safeFull))
+            script.Append("$fams = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase); ");
+            if (!string.IsNullOrWhiteSpace(escapedFamily))
             {
-                script.Append($"Remove-AppxPackage -Package '{safeFull}' -ErrorAction SilentlyContinue; ");
+                script.Append($"[void]$fams.Add('{escapedFamily}'); ");
+            }
+            script.Append($"$pkgs = @(Get-AppxPackage -AllUsers -Name '{escapedName}' -ErrorAction SilentlyContinue); ");
+            script.Append($"if ($pkgs.Count -eq 0) {{ $pkgs = @(Get-AppxPackage -Name '{escapedName}' -ErrorAction SilentlyContinue); }} ");
+            script.Append("foreach ($p in $pkgs) { ");
+            script.Append("if (-not [string]::IsNullOrWhiteSpace($p.PackageFamilyName)) { [void]$fams.Add($p.PackageFamilyName) }; ");
+            script.Append("try { Remove-AppxPackage -Package $p.PackageFullName -AllUsers -ErrorAction Stop } ");
+            script.Append("catch { Remove-AppxPackage -Package $p.PackageFullName -ErrorAction Stop } ");
+            script.Append("}; ");
+            script.Append("$fallbackErr = $null; ");
+            if (!string.IsNullOrWhiteSpace(escapedFull))
+            {
+                if (removeProvisioned)
+                {
+                    script.Append($"if ($pkgs.Count -eq 0) {{ try {{ Remove-AppxPackage -Package '{escapedFull}' -AllUsers -ErrorAction Stop }} catch {{ try {{ Remove-AppxPackage -Package '{escapedFull}' -ErrorAction Stop }} catch {{ $fallbackErr = $_ }} }} }}; ");
+                }
+                else
+                {
+                    script.Append($"if ($pkgs.Count -eq 0) {{ try {{ Remove-AppxPackage -Package '{escapedFull}' -AllUsers -ErrorAction Stop }} catch {{ Remove-AppxPackage -Package '{escapedFull}' -ErrorAction Stop }} }}; ");
+                }
             }
             if (removeProvisioned)
             {
-                script.Append($"Get-AppxProvisionedPackage -Online | Where-Object {{ $_.DisplayName -eq '{safeName}' }} | Remove-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue | Out-Null; ");
+                script.Append($"$provs = @(Get-AppxProvisionedPackage -Online | Where-Object {{ $_.DisplayName -eq '{escapedName}' }}); ");
+                script.Append("foreach ($pr in $provs) { Remove-AppxProvisionedPackage -Online -PackageName $pr.PackageName -ErrorAction Stop | Out-Null }; ");
+                script.Append("if ($pkgs.Count -eq 0 -and $provs.Count -eq 0 -and $null -ne $fallbackErr) { throw $fallbackErr }; ");
+                script.Append("$deprovRoot = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Appx\\AppxAllUserStore\\Deprovisioned'; ");
+                script.Append("if (-not (Test-Path $deprovRoot)) { New-Item -Path $deprovRoot -Force | Out-Null }; ");
+                script.Append("foreach ($fam in $fams) { if (-not [string]::IsNullOrWhiteSpace($fam)) { New-Item -Path (Join-Path $deprovRoot $fam) -Force | Out-Null } }; ");
             }
 
-            var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script.ToString()));
             var res = await _processRunner
-                .RunAsync("powershell.exe", $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {encoded}", TimeSpan.FromSeconds(60), ct)
+                .RunAsync("powershell.exe", PowerShellHelper.BuildArguments(script.ToString()), TimeSpan.FromSeconds(60), ct)
                 .ConfigureAwait(false);
 
             if (res.Succeeded)
@@ -276,7 +323,7 @@ public sealed class AppxManagerService
             }
             else
             {
-                var err = string.IsNullOrWhiteSpace(res.StandardError) ? res.StandardOutput : res.StandardError;
+                var err = PowerShellHelper.ExtractError(res, $"Failed to remove '{pkg.Name}'.");
                 _log.Error("Appx", $"Failed to remove '{pkg.Name}': {err}");
                 results.Add(new AppxOperationResult(pkg.Name, false, err));
             }
@@ -292,8 +339,34 @@ public sealed class AppxManagerService
             return new AppxOperationResult(package.Name, false, "No Winget/Store ID mapped for this package.");
         }
 
-        var args = $"install --id {package.WingetId} --source msstore --accept-package-agreements --accept-source-agreements --silent";
-        _log.Info("Appx", $"Reinstalling '{package.DisplayName}' via winget ({package.WingetId})...");
+        var wingetId = package.WingetId.Trim();
+        if (wingetId.Any(ch => char.IsWhiteSpace(ch) || ch is '"' or '\'' or '\r' or '\n' or '\0'))
+        {
+            return new AppxOperationResult(package.Name, false, "Invalid Winget package identifier.");
+        }
+
+        // Hapus penanda Deprovisioned sebelum instalasi ulang agar Microsoft Store / Winget tidak terblokir
+        if (_registry is not null && !string.IsNullOrWhiteSpace(package.PackageFamilyName))
+        {
+            var fam = package.PackageFamilyName.Trim();
+            if (!fam.Contains('\\') && !fam.Contains('/') && !fam.Contains("..")
+                && !fam.Any(ch => char.IsWhiteSpace(ch) || ch is '"' or '\'' or '\r' or '\n' or '\0'))
+            {
+                try
+                {
+                    _registry.DeleteSubKeyTree(
+                        RegistryRootHive.LocalMachine,
+                        $@"SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore\Deprovisioned\{fam}");
+                }
+                catch
+                {
+                    // Abaikan bila subkey tidak ada atau gagal dibersihkan
+                }
+            }
+        }
+
+        var args = $"install --id {wingetId} --source msstore --accept-package-agreements --accept-source-agreements --silent";
+        _log.Info("Appx", $"Reinstalling '{package.DisplayName}' via winget ({wingetId})...");
 
         var res = await _processRunner
             .RunAsync("winget.exe", args, TimeSpan.FromMinutes(3), ct)
@@ -305,7 +378,12 @@ public sealed class AppxManagerService
             return new AppxOperationResult(package.Name, true, "Reinstalled via winget.");
         }
 
-        var err = string.IsNullOrWhiteSpace(res.StandardError) ? res.StandardOutput : res.StandardError;
+        var rawErr = string.IsNullOrWhiteSpace(res.StandardError) ? res.StandardOutput : res.StandardError;
+        var err = PowerShellHelper.CleanConsoleOutput(rawErr);
+        if (string.IsNullOrWhiteSpace(err))
+        {
+            err = $"winget exited with code {res.ExitCode}.";
+        }
         _log.Error("Appx", $"Winget reinstall failed for '{package.DisplayName}': {err}");
         return new AppxOperationResult(package.Name, false, err);
     }
@@ -319,12 +397,13 @@ public sealed class AppxManagerService
         }
 
         var fullName = el.TryGetProperty("PackageFullName", out var fn) ? fn.GetString() ?? string.Empty : string.Empty;
+        var familyName = el.TryGetProperty("PackageFamilyName", out var fam) ? fam.GetString() ?? string.Empty : string.Empty;
         var publisher = el.TryGetProperty("Publisher", out var pub) ? pub.GetString() ?? string.Empty : string.Empty;
         var version = el.TryGetProperty("Version", out var ver) ? ver.GetString() ?? string.Empty : string.Empty;
         var isFramework = el.TryGetProperty("IsFramework", out var fw) && fw.ValueKind == JsonValueKind.True;
         var nonRemovable = el.TryGetProperty("NonRemovable", out var nr) && nr.ValueKind == JsonValueKind.True;
         var isProvisioned = el.TryGetProperty("IsProvisioned", out var prov) && prov.ValueKind == JsonValueKind.True;
 
-        target.Add(ClassifyPackage(name, fullName, publisher, version, isProvisioned, isFramework, nonRemovable));
+        target.Add(ClassifyPackage(name, fullName, publisher, version, isProvisioned, isFramework, nonRemovable, familyName));
     }
 }

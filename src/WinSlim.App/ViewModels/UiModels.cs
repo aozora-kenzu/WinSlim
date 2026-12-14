@@ -88,9 +88,11 @@ public sealed partial class ServiceRowViewModel : ObservableObject
     private string _currentStatus;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StartupText))]
     private ServiceStartupMode _startupMode;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanModify))]
     private bool _isInstalled;
 
     public string ServiceName => Item.ServiceName;
@@ -120,9 +122,11 @@ public sealed partial class TaskRowViewModel : ObservableObject
     private string _state;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusBadge))]
     private bool _isEnabled;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusBadge))]
     private bool _exists;
 
     public string TaskPath => Item.TaskPath;
@@ -157,6 +161,7 @@ public sealed class PresetCardViewModel
         "preset-safe" => "shield-check",
         "preset-balanced" => "sliders",
         "preset-gaming" => "bolt",
+        "preset-developer" => "code",
         _ => "sparkles"
     };
 

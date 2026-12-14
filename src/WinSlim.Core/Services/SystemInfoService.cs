@@ -36,8 +36,10 @@ public sealed class SystemInfoService
         var applied = scanResults.Count(r => r.Status == TweakStatus.Applied);
         var partial = scanResults.Count(r => r.Status == TweakStatus.Partial);
 
-        // Skor optimasi dihitung berbasis tweak Safe & Moderate agar tidak memaksa tweak Advanced
-        var recommendedPool = scanResults.Where(r => r.Definition.Risk != RiskLevel.Advanced).ToList();
+        // Skor optimasi dihitung berbasis tweak Safe & Moderate yang berlaku pada sistem saat ini
+        var recommendedPool = scanResults
+            .Where(r => r.Definition.Risk != RiskLevel.Advanced && r.Status != TweakStatus.NotApplicable)
+            .ToList();
         var score = 0;
         if (recommendedPool.Count > 0)
         {
@@ -67,7 +69,7 @@ public sealed class SystemInfoService
             PartialTweaksCount = partial,
             TotalTweaksCount = totalTweaks,
             OptimizationScore = Math.Clamp(score, 0, 100),
-            LastBackupUtc = snapshots.FirstOrDefault()?.CreatedAtUtc,
+            LastBackupUtc = snapshots.Count > 0 ? snapshots.Max(s => s.CreatedAtUtc) : null,
             BackupCount = snapshots.Count
         };
     }
@@ -76,8 +78,8 @@ public sealed class SystemInfoService
     {
         try
         {
-            using var key = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64)
-                .OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion", writable: false);
+            using var baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            using var key = baseKey.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion", writable: false);
 
             if (key is null)
             {
@@ -111,8 +113,8 @@ public sealed class SystemInfoService
     {
         try
         {
-            using var key = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64)
-                .OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0", writable: false);
+            using var baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            using var key = baseKey.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0", writable: false);
 
             return key?.GetValue("ProcessorNameString")?.ToString()?.Trim() ?? "Unknown Processor";
         }

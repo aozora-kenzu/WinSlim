@@ -8,15 +8,20 @@ public sealed class PersonalizeService
 {
     private readonly IRegistryAccessor _registry;
     private readonly LogService _log;
+    private readonly PortableStorageService? _storage;
 
     private static readonly IReadOnlyList<PersonalizeOptionDefinition> Catalog = BuildCatalog();
     private static readonly IReadOnlyDictionary<string, PersonalizeOptionDefinition> CatalogMap =
         Catalog.ToDictionary(o => o.Id, StringComparer.OrdinalIgnoreCase);
 
-    public PersonalizeService(IRegistryAccessor registry, LogService log)
+    public PersonalizeService(
+        IRegistryAccessor registry,
+        LogService log,
+        PortableStorageService? storage = null)
     {
         _registry = registry;
         _log = log;
+        _storage = storage;
     }
 
     public static IReadOnlyList<PersonalizeOptionDefinition> GetAllOptions() => Catalog;
@@ -49,10 +54,22 @@ public sealed class PersonalizeService
         return option.Entries.Count > 0;
     }
 
-    public PersonalizeChangeResult SetOptionEnabled(PersonalizeOptionDefinition option, bool enabled)
+    public PersonalizeChangeResult SetOptionEnabled(
+        PersonalizeOptionDefinition option,
+        bool enabled,
+        bool createAutoBackup = false)
     {
         try
         {
+            if (createAutoBackup && _storage is not null)
+            {
+                CaptureAndSaveBackupSnapshot(
+                    [option],
+                    enabled,
+                    $"Before Personalize {(enabled ? "Enable" : "Disable")}: {option.Name}",
+                    $"Automatic snapshot captured before {(enabled ? "enabling" : "disabling")} '{option.Name}'.");
+            }
+
             foreach (var entry in option.Entries)
             {
                 if (enabled)
@@ -91,12 +108,28 @@ public sealed class PersonalizeService
         }
     }
 
-    public PersonalizeChangeResult ResetAllToDefaults()
+    public PersonalizeChangeResult ResetAllToDefaults(bool createAutoBackup = false)
     {
+        if (createAutoBackup && _storage is not null)
+        {
+            try
+            {
+                CaptureAndSaveBackupSnapshot(
+                    Catalog,
+                    enabled: false,
+                    "Before Reset Personalize Defaults",
+                    $"Automatic snapshot captured before resetting {Catalog.Count} Personalize options to defaults.");
+            }
+            catch (Exception ex)
+            {
+                _log.Warning("Personalize", $"Unable to capture pre-reset backup snapshot: {ex.Message}");
+            }
+        }
+
         var errors = new List<string>();
         foreach (var option in Catalog)
         {
-            var res = SetOptionEnabled(option, false);
+            var res = SetOptionEnabled(option, false, createAutoBackup: false);
             if (!res.Succeeded)
             {
                 errors.Add($"{option.Name}: {res.Message}");
@@ -117,6 +150,63 @@ public sealed class PersonalizeService
             false,
             $"Reset completed with {errors.Count} error(s). Check Live Logs.",
             RequiresExplorerRestart: true);
+    }
+
+    private void CaptureAndSaveBackupSnapshot(
+        IReadOnlyList<PersonalizeOptionDefinition> options,
+        bool enabled,
+        string name,
+        string description)
+    {
+        if (_storage is null)
+        {
+            return;
+        }
+
+        var snapshot = new BackupSnapshot
+        {
+            Id = $"snap-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}",
+            Name = name,
+            Description = description,
+            CreatedAtUtc = DateTime.UtcNow,
+            AppVersion = AppMetadata.Version,
+            OsVersion = Environment.OSVersion.VersionString,
+            TweakIds = options.Select(o => o.Id).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+        };
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var opt in options)
+        {
+            foreach (var entry in opt.Entries)
+            {
+                var key = $"{entry.Hive}|{entry.SubKeyPath}|{entry.ValueName}";
+                if (!seen.Add(key))
+                {
+                    continue;
+                }
+
+                var current = _registry.ReadValue(entry.Hive, entry.SubKeyPath, entry.ValueName);
+                snapshot.RegistryEntries.Add(new RegistrySnapshotEntry
+                {
+                    Hive = entry.Hive,
+                    SubKeyPath = entry.SubKeyPath,
+                    ValueName = entry.ValueName,
+                    Existed = current.Existed,
+                    ValueKind = current.Existed ? current.ValueKind : entry.ValueKind,
+                    OriginalValue = current.Value,
+                    PlannedNewValue = enabled
+                        ? entry.EnabledValue
+                        : (entry.DeleteValueWhenDisabled || !string.IsNullOrWhiteSpace(entry.DeleteSubKeyTreeWhenDisabled)
+                            ? "<Delete>"
+                            : entry.DisabledValue),
+                    DeleteSubKeyTreeOnRestore = enabled ? entry.DeleteSubKeyTreeWhenDisabled : null
+                });
+            }
+        }
+
+        var settings = _storage.LoadSettings();
+        _storage.SaveSnapshot(snapshot, settings.MaxBackupRetention);
+        _log.Info("Backup", $"Saved Personalize snapshot '{snapshot.Id}' ({snapshot.TotalEntries} entries).");
     }
 
     private static IReadOnlyList<PersonalizeOptionDefinition> BuildCatalog() =>
@@ -220,6 +310,43 @@ public sealed class PersonalizeService
                     ValueName = "SubscribedContent-338387Enabled",
                     EnabledValue = "0",
                     DisabledValue = "1"
+                }
+            ]
+        },
+        new()
+        {
+            Id = "pers-best-wallpaper-quality",
+            Name = "Disable Desktop Wallpaper JPEG Compression",
+            Description = "Sets JPEGImportQuality to 100% so Windows stops compressing desktop wallpapers.",
+            Group = PersonalizeGroup.ThemeAndVisuals,
+            Entries =
+            [
+                new()
+                {
+                    Hive = RegistryRootHive.CurrentUser,
+                    SubKeyPath = @"Control Panel\Desktop",
+                    ValueName = "JPEGImportQuality",
+                    EnabledValue = "100",
+                    DeleteValueWhenDisabled = true
+                }
+            ]
+        },
+        new()
+        {
+            Id = "pers-hide-desktop-spotlight",
+            Name = "Hide Desktop Spotlight Icon (Win11 24H2+)",
+            Description = "Hides the 'Learn about this picture' Windows Spotlight shortcut icon on the desktop.",
+            Group = PersonalizeGroup.ThemeAndVisuals,
+            RequiresExplorerRestart = true,
+            Entries =
+            [
+                new()
+                {
+                    Hive = RegistryRootHive.CurrentUser,
+                    SubKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel",
+                    ValueName = "{2cc5ca98-6485-489a-920e-b3e88a6ccce3}",
+                    EnabledValue = "1",
+                    DeleteValueWhenDisabled = true
                 }
             ]
         },
@@ -384,6 +511,62 @@ public sealed class PersonalizeService
                 }
             ]
         },
+        new()
+        {
+            Id = "pers-alt-tab-windows-only",
+            Name = "Show Open Windows Only in Alt+Tab",
+            Description = "Prevents individual Microsoft Edge browser tabs from cluttering the Alt+Tab task switcher.",
+            Group = PersonalizeGroup.TaskbarAndStart,
+            Entries =
+            [
+                new()
+                {
+                    Hive = RegistryRootHive.CurrentUser,
+                    SubKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+                    ValueName = "MultiTaskingAltTabFilter",
+                    EnabledValue = "3",
+                    DisabledValue = "0"
+                }
+            ]
+        },
+        new()
+        {
+            Id = "pers-disable-desktop-peek",
+            Name = "Disable Show Desktop Peek on Taskbar Edge",
+            Description = "Prevents accidental desktop previews when hovering over the far-right corner of the taskbar.",
+            Group = PersonalizeGroup.TaskbarAndStart,
+            RequiresExplorerRestart = true,
+            Entries =
+            [
+                new()
+                {
+                    Hive = RegistryRootHive.CurrentUser,
+                    SubKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+                    ValueName = "DisablePreviewDesktop",
+                    EnabledValue = "1",
+                    DisabledValue = "0"
+                }
+            ]
+        },
+        new()
+        {
+            Id = "pers-disable-taskbar-animations",
+            Name = "Disable Taskbar Thumbnail & Preview Animations",
+            Description = "Disables taskbar window animations so taskbar hover previews and transitions respond instantaneously.",
+            Group = PersonalizeGroup.TaskbarAndStart,
+            RequiresExplorerRestart = true,
+            Entries =
+            [
+                new()
+                {
+                    Hive = RegistryRootHive.CurrentUser,
+                    SubKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+                    ValueName = "TaskbarAnimations",
+                    EnabledValue = "0",
+                    DisabledValue = "1"
+                }
+            ]
+        },
 
         // ==================== 3. FILE EXPLORER & CONTEXT MENU ====================
         new()
@@ -501,6 +684,136 @@ public sealed class PersonalizeService
                 }
             ]
         },
+        new()
+        {
+            Id = "pers-transfer-more-details",
+            Name = "Always Show Detailed File Transfer Graph",
+            Description = "Expands the File Explorer copy/move dialog by default to show transfer speed graphs and throughput.",
+            Group = PersonalizeGroup.ExplorerAndContextMenu,
+            Entries =
+            [
+                new()
+                {
+                    Hive = RegistryRootHive.CurrentUser,
+                    SubKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\OperationStatusManager",
+                    ValueName = "EnthusiastMode",
+                    EnabledValue = "1",
+                    DisabledValue = "0"
+                }
+            ]
+        },
+        new()
+        {
+            Id = "pers-hide-explorer-gallery",
+            Name = "Hide Gallery in File Explorer Sidebar (Win11)",
+            Description = "Removes the Windows 11 Pictures Gallery item from File Explorer's navigation pane.",
+            Group = PersonalizeGroup.ExplorerAndContextMenu,
+            RequiresExplorerRestart = true,
+            Entries =
+            [
+                new()
+                {
+                    Hive = RegistryRootHive.CurrentUser,
+                    SubKeyPath = @"Software\Classes\CLSID\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}",
+                    ValueName = "System.IsPinnedToNameSpaceTree",
+                    EnabledValue = "0",
+                    DeleteSubKeyTreeWhenDisabled = @"Software\Classes\CLSID\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}"
+                }
+            ]
+        },
+        new()
+        {
+            Id = "pers-remove-shortcut-suffix",
+            Name = "Remove '- Shortcut' Suffix on New Shortcuts",
+            Description = "Stops Windows from appending ' - Shortcut' to newly created desktop or folder shortcuts.",
+            Group = PersonalizeGroup.ExplorerAndContextMenu,
+            RequiresExplorerRestart = true,
+            Entries =
+            [
+                new()
+                {
+                    Hive = RegistryRootHive.CurrentUser,
+                    SubKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\NamingTemplates",
+                    ValueName = "ShortcutNameTemplate",
+                    ValueKind = RegistryDataKind.String,
+                    EnabledValue = "%s.lnk",
+                    DeleteValueWhenDisabled = true
+                }
+            ]
+        },
+        new()
+        {
+            Id = "pers-hide-recent-items",
+            Name = "Hide Recent & Frequent Items in Quick Access",
+            Description = "Hides recently opened files and frequently used folders from Explorer Home and Jump Lists.",
+            Group = PersonalizeGroup.ExplorerAndContextMenu,
+            RequiresExplorerRestart = true,
+            Entries =
+            [
+                new()
+                {
+                    Hive = RegistryRootHive.CurrentUser,
+                    SubKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer",
+                    ValueName = "ShowFrequent",
+                    EnabledValue = "0",
+                    DisabledValue = "1"
+                },
+                new()
+                {
+                    Hive = RegistryRootHive.CurrentUser,
+                    SubKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer",
+                    ValueName = "ShowRecent",
+                    EnabledValue = "0",
+                    DisabledValue = "1"
+                },
+                new()
+                {
+                    Hive = RegistryRootHive.CurrentUser,
+                    SubKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+                    ValueName = "Start_TrackDocs",
+                    EnabledValue = "0",
+                    DisabledValue = "1"
+                }
+            ]
+        },
+        new()
+        {
+            Id = "pers-disable-explorer-infotips",
+            Name = "Disable Explorer Hover Pop-Up Tooltips",
+            Description = "Hides floating pop-up file info tips when hovering over files and folders in File Explorer.",
+            Group = PersonalizeGroup.ExplorerAndContextMenu,
+            RequiresExplorerRestart = true,
+            Entries =
+            [
+                new()
+                {
+                    Hive = RegistryRootHive.CurrentUser,
+                    SubKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+                    ValueName = "ShowInfoTip",
+                    EnabledValue = "0",
+                    DisabledValue = "1"
+                }
+            ]
+        },
+        new()
+        {
+            Id = "pers-raise-context-menu-limit",
+            Name = "Keep Context Menu Verbs When >15 Files Selected",
+            Description = "Raises MultipleInvokePromptMinimum to 100 so Open/Edit/Print options stay visible for bulk file selections.",
+            Group = PersonalizeGroup.ExplorerAndContextMenu,
+            RequiresExplorerRestart = true,
+            Entries =
+            [
+                new()
+                {
+                    Hive = RegistryRootHive.CurrentUser,
+                    SubKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer",
+                    ValueName = "MultipleInvokePromptMinimum",
+                    EnabledValue = "100",
+                    DeleteValueWhenDisabled = true
+                }
+            ]
+        },
 
         // ==================== 4. USABILITY & QUALITY-OF-LIFE ====================
         new()
@@ -565,6 +878,80 @@ public sealed class PersonalizeService
                     ValueName = "BingSearchEnabled",
                     EnabledValue = "0",
                     DeleteValueWhenDisabled = true
+                }
+            ]
+        },
+        new()
+        {
+            Id = "pers-disable-aero-shake",
+            Name = "Disable Aero Shake Window Minimize",
+            Description = "Stops dragging/shaking a window from minimizing all other open desktop windows.",
+            Group = PersonalizeGroup.UsabilityAndQol,
+            RequiresExplorerRestart = true,
+            Entries =
+            [
+                new()
+                {
+                    Hive = RegistryRootHive.CurrentUser,
+                    SubKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+                    ValueName = "DisallowShaking",
+                    EnabledValue = "1",
+                    DisabledValue = "0"
+                }
+            ]
+        },
+        new()
+        {
+            Id = "pers-no-call-volume-ducking",
+            Name = "Do Not Lower System Volume During Calls",
+            Description = "Sets Windows Communications audio preference to 'Do nothing' so Discord/Teams calls don't mute background audio.",
+            Group = PersonalizeGroup.UsabilityAndQol,
+            Entries =
+            [
+                new()
+                {
+                    Hive = RegistryRootHive.CurrentUser,
+                    SubKeyPath = @"Software\Microsoft\Multimedia\Audio",
+                    ValueName = "UserDuckingPreference",
+                    EnabledValue = "3",
+                    DisabledValue = "2"
+                }
+            ]
+        },
+        new()
+        {
+            Id = "pers-disable-low-disk-warning",
+            Name = "Disable Low Disk Space Warning Notifications",
+            Description = "Suppresses repeated Windows 'Low Disk Space' notification popups on nearly full volumes.",
+            Group = PersonalizeGroup.UsabilityAndQol,
+            RequiresExplorerRestart = true,
+            Entries =
+            [
+                new()
+                {
+                    Hive = RegistryRootHive.CurrentUser,
+                    SubKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer",
+                    ValueName = "NoLowDiskSpaceChecks",
+                    EnabledValue = "1",
+                    DeleteValueWhenDisabled = true
+                }
+            ]
+        },
+        new()
+        {
+            Id = "pers-enable-win11-sudo",
+            Name = "Enable Native Windows 11 'sudo' (Inline)",
+            Description = "Activates Windows 11 24H2+ built-in sudo in inline terminal mode (Enabled = 3).",
+            Group = PersonalizeGroup.UsabilityAndQol,
+            Entries =
+            [
+                new()
+                {
+                    Hive = RegistryRootHive.LocalMachine,
+                    SubKeyPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Sudo",
+                    ValueName = "Enabled",
+                    EnabledValue = "3",
+                    DisabledValue = "0"
                 }
             ]
         }

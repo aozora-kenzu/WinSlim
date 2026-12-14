@@ -1,4 +1,6 @@
+using System.Globalization;
 using WinSlim.Core.Models;
+using WinSlim.Core.Services;
 using WinSlim.Core.Services.Abstractions;
 
 namespace WinSlim.Core.Tests;
@@ -14,7 +16,7 @@ internal sealed class InMemoryRegistryAccessor : IRegistryAccessor
 
     public void Seed(RegistryRootHive hive, string subKey, string valueName, RegistryDataKind kind, string value)
     {
-        _store[KeyOf(hive, subKey, valueName)] = (kind, value);
+        _store[KeyOf(hive, subKey, valueName)] = (kind, NormalizeValue(kind, value));
     }
 
     public bool Contains(RegistryRootHive hive, string subKey, string valueName) =>
@@ -32,8 +34,15 @@ internal sealed class InMemoryRegistryAccessor : IRegistryAccessor
 
     public void WriteValue(RegistryRootHive hive, string subKeyPath, string valueName, RegistryDataKind kind, string value)
     {
-        _store[KeyOf(hive, subKeyPath, valueName)] = (kind, value);
+        _store[KeyOf(hive, subKeyPath, valueName)] = (kind, NormalizeValue(kind, value));
     }
+
+    private static string NormalizeValue(RegistryDataKind kind, string value) => kind switch
+    {
+        RegistryDataKind.DWord => unchecked((uint)WindowsRegistryAccessor.ParseDWord(value)).ToString(CultureInfo.InvariantCulture),
+        RegistryDataKind.QWord => unchecked((ulong)WindowsRegistryAccessor.ParseQWord(value)).ToString(CultureInfo.InvariantCulture),
+        _ => value
+    };
 
     public void DeleteValue(RegistryRootHive hive, string subKeyPath, string valueName)
     {

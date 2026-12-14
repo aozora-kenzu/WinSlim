@@ -22,6 +22,7 @@ public sealed class TweakDefinition
         TweakCategory.ScheduledTasks => "Scheduled Tasks",
         TweakCategory.PowerAndPerformance => "Power & Performance",
         TweakCategory.NetworkAndAds => "Network & Ads",
+        TweakCategory.SecurityAndHardening => "Security & Hardening",
         _ => Category.ToString()
     };
 }

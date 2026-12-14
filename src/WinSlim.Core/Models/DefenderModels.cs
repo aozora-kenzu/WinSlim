@@ -18,6 +18,7 @@ public sealed class DefenderExclusionEntry
 public sealed class DefenderStatusInfo
 {
     public bool IsAvailable { get; set; }
+    public bool IsServiceInstalled { get; set; }
     public bool IsServiceRunning { get; set; }
     public bool RealTimeProtectionEnabled { get; set; }
     public bool TamperProtectionEnabled { get; set; }

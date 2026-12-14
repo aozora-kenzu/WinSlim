@@ -16,7 +16,13 @@
       </StackPanel>
 
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-        <CheckBox Content="Also remove Provisioned" IsChecked="{Binding RemoveProvisionedToo}" VerticalAlignment="Center" Margin="0,0,6,0" />
+        <CheckBox IsChecked="{Binding RemoveProvisionedToo}" VerticalAlignment="Center" Margin="0,0,6,0"
+                  ToolTip.Tip="Removes Provisioned packages and writes AppxAllUserStore\Deprovisioned keys to prevent Windows Update from reinstalling them.">
+          <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+            <ctrl:HugeIcon IconName="shield-ban" Width="13" Height="13" Foreground="{StaticResource AccentOrangeBrush}" />
+            <TextBlock Text="Deprovision &amp; Block Reinstall" VerticalAlignment="Center" />
+          </StackPanel>
+        </CheckBox>
         <Button Classes="btn" Command="{Binding SelectAllSafeBloatwareCommand}" IsEnabled="{Binding !IsBusy}">
           <TextBlock Text="Select Safe Bloat" />
         </Button>

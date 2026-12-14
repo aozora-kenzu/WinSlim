@@ -112,7 +112,7 @@
               <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Grid.Column="0" Spacing="1">
                   <TextBlock Text="THEME &amp; VISUALS" FontSize="11" FontWeight="Bold" Foreground="{StaticResource AccentPurpleBrush}" />
-                  <TextBlock Text="Dark Mode, DWM transparency, animations, and lock screen." FontSize="11" Foreground="{StaticResource TextMutedBrush}" />
+                  <TextBlock Text="Dark Mode, DWM transparency, animations, wallpaper quality, and Spotlight icon." FontSize="11" Foreground="{StaticResource TextMutedBrush}" />
                 </StackPanel>
                 <ctrl:HugeIcon Grid.Column="1" IconName="sparkles" Width="15" Height="15" Foreground="{StaticResource AccentPurpleBrush}" VerticalAlignment="Center" />
               </Grid>
@@ -127,7 +127,7 @@
               <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Grid.Column="0" Spacing="1">
                   <TextBlock Text="FILE EXPLORER &amp; CONTEXT MENU" FontSize="11" FontWeight="Bold" Foreground="{StaticResource AccentBlueBrush}" />
-                  <TextBlock Text="Classic Windows 11 right-click menu, extensions, hidden files, and compact view." FontSize="11" Foreground="{StaticResource TextMutedBrush}" />
+                  <TextBlock Text="Classic context menu, >15-file verbs, Gallery, transfer graph, and recent items." FontSize="11" Foreground="{StaticResource TextMutedBrush}" />
                 </StackPanel>
                 <ctrl:HugeIcon Grid.Column="1" IconName="folder" Width="15" Height="15" Foreground="{StaticResource AccentBlueBrush}" VerticalAlignment="Center" />
               </Grid>
@@ -147,7 +147,7 @@
               <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Grid.Column="0" Spacing="1">
                   <TextBlock Text="TASKBAR &amp; START MENU" FontSize="11" FontWeight="Bold" Foreground="{StaticResource AccentGreenBrush}" />
-                  <TextBlock Text="Left-aligned taskbar, clock seconds, End Task, and decluttered Start." FontSize="11" Foreground="{StaticResource TextMutedBrush}" />
+                  <TextBlock Text="Left-aligned taskbar, animations, clock seconds, Alt+Tab filter, and Start." FontSize="11" Foreground="{StaticResource TextMutedBrush}" />
                 </StackPanel>
                 <ctrl:HugeIcon Grid.Column="1" IconName="dashboard" Width="15" Height="15" Foreground="{StaticResource AccentGreenBrush}" VerticalAlignment="Center" />
               </Grid>
@@ -162,7 +162,7 @@
               <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Grid.Column="0" Spacing="1">
                   <TextBlock Text="USABILITY &amp; QUALITY-OF-LIFE" FontSize="11" FontWeight="Bold" Foreground="{StaticResource AccentOrangeBrush}" />
-                  <TextBlock Text="Disable Sticky Keys popup, verbose boot status, and local Start search." FontSize="11" Foreground="{StaticResource TextMutedBrush}" />
+                  <TextBlock Text="Sticky Keys, Aero Shake, call ducking, low-disk alerts, native sudo, and search." FontSize="11" Foreground="{StaticResource TextMutedBrush}" />
                 </StackPanel>
                 <ctrl:HugeIcon Grid.Column="1" IconName="sliders" Width="15" Height="15" Foreground="{StaticResource AccentOrangeBrush}" VerticalAlignment="Center" />
               </Grid>

@@ -20,31 +20,33 @@ public sealed class WindowsRestorePointService
         string? description = null,
         CancellationToken ct = default)
     {
-        var safeLabel = string.IsNullOrWhiteSpace(description)
+        var rawLabel = string.IsNullOrWhiteSpace(description)
             ? $"WinSlim Checkpoint {DateTime.Now:yyyy-MM-dd HH:mm}"
-            : description.Replace("'", string.Empty).Replace("\"", string.Empty).Trim();
+            : description.Replace("\"", string.Empty).Trim();
+        var escapedLabel = PowerShellHelper.EscapeSingleQuoted(rawLabel);
 
-        // Bypass cooldown 24 jam System Restore sementara bila user meminta checkpoint baru
+        // Windows memberlakukan batas frekuensi Restore Point sekali setiap 24 jam secara default
         var script =
             "$ErrorActionPreference = 'Stop'; " +
             "Enable-ComputerRestore -Drive $env:SystemDrive -ErrorAction SilentlyContinue; " +
-            $"Checkpoint-Computer -Description '{safeLabel}' -RestorePointType 'MODIFY_SETTINGS'";
+            $"Checkpoint-Computer -Description '{escapedLabel}' -RestorePointType 'MODIFY_SETTINGS'";
 
-        var encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
-        _log.Info("RestorePoint", $"Creating Windows System Restore Point '{safeLabel}'...");
+        _log.Info("RestorePoint", $"Creating Windows System Restore Point '{rawLabel}'...");
 
         var result = await _processRunner
-            .RunAsync("powershell.exe", $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {encoded}", TimeSpan.FromMinutes(2), ct)
+            .RunAsync("powershell.exe", PowerShellHelper.BuildArguments(script), TimeSpan.FromMinutes(2), ct)
             .ConfigureAwait(false);
 
         if (result.Succeeded)
         {
-            _log.Success("RestorePoint", $"Windows System Restore Point '{safeLabel}' created.");
-            return new RestorePointResult(true, $"Restore Point '{safeLabel}' created successfully.");
+            _log.Success("RestorePoint", $"Windows System Restore Point '{rawLabel}' created.");
+            return new RestorePointResult(true, $"Restore Point '{rawLabel}' created successfully.");
         }
 
-        var detail = string.IsNullOrWhiteSpace(result.StandardError) ? result.StandardOutput : result.StandardError;
-        if (detail.Contains("frequency", StringComparison.OrdinalIgnoreCase))
+        var detail = PowerShellHelper.ExtractError(result, string.Empty);
+        if (detail.Contains("frequency", StringComparison.OrdinalIgnoreCase)
+            || detail.Contains("1440", StringComparison.OrdinalIgnoreCase)
+            || detail.Contains("24 hour", StringComparison.OrdinalIgnoreCase))
         {
             var msg = "Windows limits System Restore Points to once every 24 hours by default.";
             _log.Warning("RestorePoint", msg);

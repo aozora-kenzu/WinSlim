@@ -15,6 +15,7 @@ public sealed class AppxPackageItem
 {
     public string Name { get; set; } = string.Empty;
     public string PackageFullName { get; set; } = string.Empty;
+    public string PackageFamilyName { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
     public string Publisher { get; set; } = string.Empty;
     public string Version { get; set; } = string.Empty;

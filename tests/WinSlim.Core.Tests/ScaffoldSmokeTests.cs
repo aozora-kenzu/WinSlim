@@ -10,7 +10,7 @@ public sealed class ScaffoldSmokeTests
     public void AppMetadata_ShouldMatchProjectIdentity()
     {
         Assert.Equal("WinSlim", AppMetadata.AppName);
-        Assert.Equal("1.0.0", AppMetadata.Version);
+        Assert.Equal("1.0.1", AppMetadata.Version);
         Assert.Equal("Aozora Kenzu", AppMetadata.Developer);
         Assert.Equal("AKZ Team", AppMetadata.Organization);
         Assert.Equal("aozora@botsec.dev", AppMetadata.Email);

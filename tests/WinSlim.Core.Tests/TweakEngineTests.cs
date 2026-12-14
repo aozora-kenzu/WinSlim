@@ -1,12 +1,76 @@
 using WinSlim.Core.Models;
 using WinSlim.Core.Services;
+using WinSlim.Core.Services.Abstractions;
 using Xunit;
 
 namespace WinSlim.Core.Tests;
 
-// Pengujian mesin TweakEngine menggunakan in-memory fakes (Scan, Partial, DryRun, Apply, Revert)
+// Pengujian mesin TweakEngine menggunakan in-memory fakes (Scan, Partial, NotApplicable, DryRun, Apply, Revert, PowerPlan)
 public sealed class TweakEngineTests
 {
+    private sealed class FallbackPowerPlanRunner : IProcessRunner
+    {
+        public string ActiveScheme { get; private set; } = "381b4222-f694-41f0-9685-ff5bb260df2e";
+        public bool FailExactDuplicate { get; init; }
+        public string GeneratedSchemeGuid { get; init; } = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        private bool _targetRegistered;
+
+        public Task<ProcessExecutionResult> RunAsync(
+            string fileName,
+            string arguments,
+            TimeSpan? timeout = null,
+            CancellationToken ct = default)
+        {
+            if (arguments.Contains("/GETACTIVESCHEME", StringComparison.OrdinalIgnoreCase))
+            {
+                return Task.FromResult(new ProcessExecutionResult(0, $"Power Scheme GUID: {ActiveScheme}", string.Empty, false));
+            }
+
+            if (arguments.StartsWith("/SETACTIVE ", StringComparison.OrdinalIgnoreCase))
+            {
+                var requested = arguments["/SETACTIVE ".Length..].Trim();
+                if (_targetRegistered || string.Equals(requested, "381b4222-f694-41f0-9685-ff5bb260df2e", StringComparison.OrdinalIgnoreCase))
+                {
+                    ActiveScheme = requested;
+                    return Task.FromResult(new ProcessExecutionResult(0, string.Empty, string.Empty, false));
+                }
+
+                return Task.FromResult(new ProcessExecutionResult(1, string.Empty, "Scheme not found", false));
+            }
+
+            if (arguments.StartsWith("/DUPLICATESCHEME ", StringComparison.OrdinalIgnoreCase))
+            {
+                var parts = arguments["/DUPLICATESCHEME ".Length..].Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length == 2)
+                {
+                    if (FailExactDuplicate)
+                    {
+                        return Task.FromResult(new ProcessExecutionResult(1, string.Empty, "Duplicate exact failed", false));
+                    }
+
+                    _targetRegistered = true;
+                    return Task.FromResult(new ProcessExecutionResult(0, $"Power Scheme GUID: {parts[1]}", string.Empty, false));
+                }
+
+                _targetRegistered = true;
+                return Task.FromResult(new ProcessExecutionResult(0, $"Power Scheme GUID: {GeneratedSchemeGuid}  (High performance)", string.Empty, false));
+            }
+
+            return Task.FromResult(new ProcessExecutionResult(0, string.Empty, string.Empty, false));
+        }
+    }
+
+    private sealed class ThrowingServiceAccessor : IServiceAccessor
+    {
+        public ServiceStateSnapshot GetServiceState(string serviceName) =>
+            new(true, ServiceStartupMode.Automatic, true, "Running", serviceName);
+
+        public void SetStartupMode(string serviceName, ServiceStartupMode startupMode) =>
+            throw new InvalidOperationException("Access denied.");
+
+        public void StopService(string serviceName, TimeSpan timeout) { }
+        public void StartService(string serviceName, TimeSpan timeout) { }
+    }
     [Fact]
     public async Task ScanApplyAndRevert_ShouldTransitionStatusDeterministically()
     {
@@ -89,5 +153,194 @@ public sealed class TweakEngineTests
         Assert.Equal(TweakStatus.Partial, result.Status);
         Assert.Equal(1, result.MatchedOperations);
         Assert.Equal(2, result.TotalOperations);
+    }
+
+    [Fact]
+    public async Task NetworkThrottlingIndex_ShouldRoundTripUnsignedDWordAndLegacySignedSnapshot()
+    {
+        using var temp = new TempDirectoryScope();
+        var paths = new PortablePaths(temp.Path);
+        var storage = new PortableStorageService(paths);
+        var log = new LogService(paths);
+        var reg = new InMemoryRegistryAccessor();
+        reg.Seed(RegistryRootHive.LocalMachine, @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile", "NetworkThrottlingIndex", RegistryDataKind.DWord, "10");
+
+        var engine = new TweakEngine(reg, new InMemoryServiceAccessor(), new InMemoryScheduledTaskAccessor(), new FakeProcessRunner(), storage, log);
+        var netTweak = TweakCatalog.GetById("net-disable-throttling-index")!;
+
+        var applyRes = await engine.ApplyTweaksAsync([netTweak], createAutoBackup: true);
+        Assert.True(applyRes.Succeeded);
+        Assert.Equal("4294967295", reg.ReadValue(RegistryRootHive.LocalMachine, @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile", "NetworkThrottlingIndex").Value);
+        Assert.Equal(TweakStatus.Applied, (await engine.ScanTweakAsync(netTweak)).Status);
+
+        var snap = storage.LoadSnapshot(applyRes.BackupSnapshotId!)!;
+        var restoreRes = await engine.RestoreSnapshotAsync(snap);
+        Assert.True(restoreRes.Succeeded);
+        Assert.Equal("10", reg.ReadValue(RegistryRootHive.LocalMachine, @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile", "NetworkThrottlingIndex").Value);
+
+        // Pastikan snapshot lama yang tersimpan sebagai signed "-1" juga pulih tanpa OverflowException
+        var legacySnap = new BackupSnapshot
+        {
+            Id = "legacy-signed",
+            RegistryEntries =
+            [
+                new RegistrySnapshotEntry
+                {
+                    Hive = RegistryRootHive.LocalMachine,
+                    SubKeyPath = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
+                    ValueName = "NetworkThrottlingIndex",
+                    Existed = true,
+                    ValueKind = RegistryDataKind.DWord,
+                    OriginalValue = "-1"
+                }
+            ]
+        };
+        var legacyRestore = await engine.RestoreSnapshotAsync(legacySnap);
+        Assert.True(legacyRestore.Succeeded);
+        Assert.Equal("4294967295", reg.ReadValue(RegistryRootHive.LocalMachine, @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile", "NetworkThrottlingIndex").Value);
+    }
+
+    [Fact]
+    public async Task ClassicContextMenu_RevertAndSnapshotRestore_ShouldDeleteSubKeyTree()
+    {
+        using var temp = new TempDirectoryScope();
+        var paths = new PortablePaths(temp.Path);
+        var storage = new PortableStorageService(paths);
+        var log = new LogService(paths);
+        var reg = new InMemoryRegistryAccessor();
+        var engine = new TweakEngine(reg, new InMemoryServiceAccessor(), new InMemoryScheduledTaskAccessor(), new FakeProcessRunner(), storage, log);
+
+        var ctxTweak = TweakCatalog.GetById("ui-classic-context-menu")!;
+        const string inprocPath = @"Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32";
+
+        var applyRes = await engine.ApplyTweaksAsync([ctxTweak], createAutoBackup: true);
+        Assert.True(applyRes.Succeeded);
+        Assert.True(reg.Contains(RegistryRootHive.CurrentUser, inprocPath, ""));
+
+        var revertRes = await engine.RevertTweaksAsync([ctxTweak]);
+        Assert.True(revertRes.Succeeded);
+        Assert.False(reg.Contains(RegistryRootHive.CurrentUser, inprocPath, ""));
+
+        // Ulangi apply lalu pulihkan lewat snapshot
+        await engine.ApplyTweaksAsync([ctxTweak], createAutoBackup: false);
+        Assert.True(reg.Contains(RegistryRootHive.CurrentUser, inprocPath, ""));
+        var snap = storage.LoadSnapshot(applyRes.BackupSnapshotId!)!;
+        var restoreRes = await engine.RestoreSnapshotAsync(snap);
+        Assert.True(restoreRes.Succeeded);
+        Assert.False(reg.Contains(RegistryRootHive.CurrentUser, inprocPath, ""));
+    }
+
+    [Fact]
+    public async Task ScanTweak_ShouldReportNotApplicableWhenAllTargetsMissing_AndNotInflatePartial()
+    {
+        using var temp = new TempDirectoryScope();
+        var paths = new PortablePaths(temp.Path);
+        var storage = new PortableStorageService(paths);
+        var log = new LogService(paths);
+        var svc = new InMemoryServiceAccessor();
+        var tasks = new InMemoryScheduledTaskAccessor();
+
+        var engine = new TweakEngine(new InMemoryRegistryAccessor(), svc, tasks, new FakeProcessRunner(), storage, log);
+
+        // Semua service/task tidak ada -> NotApplicable
+        var svcTweak = TweakCatalog.GetById("svc-disable-diagtrack")!;
+        var taskTweak = TweakCatalog.GetById("task-disable-telemetry-compat")!;
+        Assert.Equal(TweakStatus.NotApplicable, (await engine.ScanTweakAsync(svcTweak)).Status);
+        Assert.Equal(TweakStatus.NotApplicable, (await engine.ScanTweakAsync(taskTweak)).Status);
+
+        // Satu ada dalam kondisi Default, satu lagi tidak terpasang -> tetap Default (bukan Partial/Applied)
+        svc.Seed("DiagTrack", ServiceStartupMode.Automatic, isRunning: true);
+        var scanOne = await engine.ScanTweakAsync(svcTweak);
+        Assert.Equal(TweakStatus.Default, scanOne.Status);
+    }
+
+    [Theory]
+    [InlineData(false, "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c")]
+    [InlineData(true, "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")]
+    public async Task PowerPlanActivation_ShouldFallbackToDuplicateSchemeWhenSetActiveFails(bool failExactDuplicate, string expectedActive)
+    {
+        using var temp = new TempDirectoryScope();
+        var paths = new PortablePaths(temp.Path);
+        var storage = new PortableStorageService(paths);
+        var log = new LogService(paths);
+        var runner = new FallbackPowerPlanRunner { FailExactDuplicate = failExactDuplicate };
+        var engine = new TweakEngine(new InMemoryRegistryAccessor(), new InMemoryServiceAccessor(), new InMemoryScheduledTaskAccessor(), runner, storage, log);
+
+        var powerTweak = TweakCatalog.GetById("perf-high-performance-plan")!;
+        var res = await engine.ApplyTweaksAsync([powerTweak], createAutoBackup: false);
+
+        Assert.True(res.Succeeded);
+        Assert.Equal(expectedActive, runner.ActiveScheme);
+    }
+
+    [Fact]
+    public async Task ApplyTweaksAsync_ShouldNotSetRequiresRebootOnFailure_AndShouldPropagateCancellation()
+    {
+        using var temp = new TempDirectoryScope();
+        var paths = new PortablePaths(temp.Path);
+        var storage = new PortableStorageService(paths);
+        var log = new LogService(paths);
+        var engine = new TweakEngine(
+            new InMemoryRegistryAccessor(),
+            new ThrowingServiceAccessor(),
+            new InMemoryScheduledTaskAccessor(),
+            new FakeProcessRunner(),
+            storage,
+            log);
+
+        var rebootSvcTweak = new TweakDefinition
+        {
+            Id = "test-reboot-fail",
+            Name = "Test Reboot Fail",
+            Description = "Test",
+            Category = TweakCategory.Services,
+            Risk = RiskLevel.Safe,
+            RequiresReboot = true,
+            RequiresExplorerRestart = true,
+            Operations = [TweakOperation.Service("DiagTrack", ServiceStartupMode.Disabled, ServiceStartupMode.Automatic)]
+        };
+
+        var failRes = await engine.ApplyTweaksAsync([rebootSvcTweak], createAutoBackup: false);
+        Assert.False(failRes.Succeeded);
+        Assert.False(failRes.RequiresReboot);
+        Assert.False(failRes.RequiresExplorerRestart);
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            engine.ApplyTweaksAsync([rebootSvcTweak], createAutoBackup: false, ct: cts.Token));
+    }
+
+    [Fact]
+    public async Task MsiSafeMode_ApplyRevertAndSnapshotRestore_ShouldManageBothSafeBootSubKeysCleanly()
+    {
+        using var temp = new TempDirectoryScope();
+        var paths = new PortablePaths(temp.Path);
+        var storage = new PortableStorageService(paths);
+        var log = new LogService(paths);
+        var reg = new InMemoryRegistryAccessor();
+        var engine = new TweakEngine(reg, new InMemoryServiceAccessor(), new InMemoryScheduledTaskAccessor(), new FakeProcessRunner(), storage, log);
+
+        var msiTweak = TweakCatalog.GetById("sec-enable-msi-safe-mode")!;
+        const string minimalKey = @"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\MSIServer";
+        const string networkKey = @"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\MSIServer";
+
+        var applyRes = await engine.ApplyTweaksAsync([msiTweak], createAutoBackup: true);
+        Assert.True(applyRes.Succeeded);
+        Assert.Equal("Service", reg.ReadValue(RegistryRootHive.LocalMachine, minimalKey, "").Value);
+        Assert.Equal("Service", reg.ReadValue(RegistryRootHive.LocalMachine, networkKey, "").Value);
+        Assert.Equal(TweakStatus.Applied, (await engine.ScanTweakAsync(msiTweak)).Status);
+
+        var revertRes = await engine.RevertTweaksAsync([msiTweak]);
+        Assert.True(revertRes.Succeeded);
+        Assert.False(reg.Contains(RegistryRootHive.LocalMachine, minimalKey, ""));
+        Assert.False(reg.Contains(RegistryRootHive.LocalMachine, networkKey, ""));
+
+        await engine.ApplyTweaksAsync([msiTweak], createAutoBackup: false);
+        var snap = storage.LoadSnapshot(applyRes.BackupSnapshotId!)!;
+        var restoreRes = await engine.RestoreSnapshotAsync(snap);
+        Assert.True(restoreRes.Succeeded);
+        Assert.False(reg.Contains(RegistryRootHive.LocalMachine, minimalKey, ""));
+        Assert.False(reg.Contains(RegistryRootHive.LocalMachine, networkKey, ""));
     }
 }

@@ -4,7 +4,7 @@
         xmlns:conv="using:WinSlim.App.Converters"
         xmlns:views="using:WinSlim.App.Views"
         x:Class="WinSlim.App.Views.MainWindow"
-        Title="WinSlim v1.0.0 — Portable Windows Debloater"
+        Title="{Binding AppTitle, StringFormat={}{0} — Portable Windows Debloater}"
         Icon="avares://WinSlim/Assets/icon.ico"
         Width="1280"
         Height="800"
@@ -206,9 +206,15 @@
                   <TextBlock Text="{Binding ActiveTabDisplayName}" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" />
                 </StackPanel>
 
-                <Border Background="{StaticResource AccentGreenSoftBrush}" BorderBrush="{StaticResource AccentGreenBrush}"
+                <Border IsVisible="{Binding IsAdministrator}"
+                        Background="{StaticResource AccentGreenSoftBrush}" BorderBrush="{StaticResource AccentGreenBrush}"
                         BorderThickness="1" CornerRadius="4" Padding="6,1" VerticalAlignment="Center">
                   <TextBlock Text="ADMIN" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource AccentGreenBrush}" />
+                </Border>
+                <Border IsVisible="{Binding !IsAdministrator}"
+                        Background="{StaticResource AccentOrangeSoftBrush}" BorderBrush="{StaticResource AccentOrangeBrush}"
+                        BorderThickness="1" CornerRadius="4" Padding="6,1" VerticalAlignment="Center">
+                  <TextBlock Text="STANDARD" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource AccentOrangeBrush}" />
                 </Border>
               </StackPanel>
 
@@ -273,18 +279,19 @@
                     <TextBlock Text="LIVE ACTIVITY LOGS" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
                   </StackPanel>
                   <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                    <Button Classes="link-clean" Content="Copy" Click="OnCopyLogsClick" FontSize="11" />
                     <Button Classes="link-clean" Content="Clear" Command="{Binding ClearLogsCommand}" FontSize="11" />
                     <Button Classes="link-clean" Content="Hide" Command="{Binding ToggleLogsPanelCommand}" FontSize="11" />
                   </StackPanel>
                 </Grid>
               </Border>
 
-              <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Padding="12,6">
+              <ScrollViewer Grid.Row="1" Name="LogsScrollViewer" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="12,6">
                 <ItemsControl ItemsSource="{Binding LogEntries}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                      <TextBlock Text="{Binding FormattedLine}" FontSize="11" Margin="0,1"
-                                 Foreground="{Binding Level, Converter={x:Static conv:StatusConverters.LogLevelToBrush}}" />
+                      <SelectableTextBlock Text="{Binding FormattedLine}" FontSize="11" Margin="0,1" TextWrapping="Wrap"
+                                           Foreground="{Binding Level, Converter={x:Static conv:StatusConverters.LogLevelToBrush}}" />
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>

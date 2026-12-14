@@ -38,6 +38,7 @@ public sealed class WindowsDefenderService
 
         // Cek status service WinDefend dan kebijakan Registry secara native
         var svcState = _services.GetServiceState("WinDefend");
+        info.IsServiceInstalled = svcState.Exists;
         info.IsServiceRunning = svcState.Exists && svcState.IsRunning;
 
         var antiSpywarePolicy = _registry.ReadValue(
@@ -71,10 +72,7 @@ public sealed class WindowsDefenderService
             "  } | ConvertTo-Json -Compress " +
             "}";
 
-        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
-        var res = await _processRunner
-            .RunAsync("powershell.exe", $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {encoded}", TimeSpan.FromSeconds(30), ct)
-            .ConfigureAwait(false);
+        var res = await RunPowerShellAsync(script, ct, TimeSpan.FromSeconds(30)).ConfigureAwait(false);
 
         if (res.Succeeded && !string.IsNullOrWhiteSpace(res.StandardOutput))
         {
@@ -82,14 +80,16 @@ public sealed class WindowsDefenderService
         }
         else if (!string.IsNullOrWhiteSpace(res.StandardError))
         {
-            info.ErrorMessage = res.StandardError;
+            info.ErrorMessage = PowerShellHelper.CleanCliXml(res.StandardError);
         }
 
-        info.StatusSummary = info.IsPolicyDisabled && !info.RealTimeProtectionEnabled
-            ? "Disabled by Policy"
-            : info.RealTimeProtectionEnabled
-                ? (info.TamperProtectionEnabled ? "Active (Tamper Protected)" : "Active (Editable)")
-                : (info.IsServiceRunning ? "Service Running (Real-Time OFF)" : "Stopped / Inactive");
+        info.StatusSummary = !svcState.Exists
+            ? (info.IsPolicyDisabled ? "Not Installed (Policy Disabled)" : "Not Installed / Removed")
+            : info.IsPolicyDisabled && !info.RealTimeProtectionEnabled
+                ? "Disabled by Policy"
+                : info.RealTimeProtectionEnabled
+                    ? (info.TamperProtectionEnabled ? "Active (Tamper Protected)" : "Active (Editable)")
+                    : (info.IsServiceRunning ? "Service Running (Real-Time OFF)" : "Stopped / Inactive");
 
         return info;
     }
@@ -106,32 +106,27 @@ public sealed class WindowsDefenderService
             return new DefenderOperationResult(true, $"Defender background scan CPU limit set to {clamped}%.");
         }
 
-        var err = ExtractError(res, "Failed to update Defender CPU load cap.");
+        var err = FormatMpError(res, "Failed to update Defender CPU load cap.");
         _log.Error("Defender", err);
         return new DefenderOperationResult(false, err);
     }
 
-    public async Task<DefenderOperationResult> SetCloudTelemetryDisabledAsync(bool disable, CancellationToken ct = default)
+    public async Task<DefenderOperationResult> SetCloudTelemetryDisabledAsync(
+        bool disable,
+        bool createAutoBackup = true,
+        CancellationToken ct = default)
     {
         var mapsVal = disable ? 0 : 2;
         var sampleVal = disable ? 2 : 1; // 2 = NeverSend, 1 = SendSafeSamples
         var script = $"$ErrorActionPreference = 'Stop'; Set-MpPreference -MAPSReporting {mapsVal} -SubmitSamplesConsent {sampleVal}";
         var res = await RunPowerShellAsync(script, ct).ConfigureAwait(false);
 
-        var tuneTweak = TweakCatalog.GetById(TuneTweakId);
-        if (tuneTweak is not null)
-        {
-            if (disable)
-            {
-                await _engine.ApplyTweaksAsync([tuneTweak], createAutoBackup: true, backupLabel: "Before Defender Cloud Telemetry Tune", ct).ConfigureAwait(false);
-            }
-            else
-            {
-                await _engine.RevertTweaksAsync([tuneTweak], ct).ConfigureAwait(false);
-            }
-        }
+        var tuneTweak = TweakCatalog.GetDefenderTuneTweak();
+        var batch = disable
+            ? await _engine.ApplyTweaksAsync([tuneTweak], createAutoBackup, "Before Defender Cloud Telemetry Tune", ct).ConfigureAwait(false)
+            : await _engine.RevertTweaksAsync([tuneTweak], ct).ConfigureAwait(false);
 
-        if (res.Succeeded)
+        if (res.Succeeded && batch.Succeeded)
         {
             var msg = disable
                 ? "Disabled Defender Cloud Protection & Automatic Sample Submission."
@@ -140,7 +135,27 @@ public sealed class WindowsDefenderService
             return new DefenderOperationResult(true, msg);
         }
 
-        var err = ExtractError(res, "Updated Defender Spynet policy, but Set-MpPreference reported an error (check Tamper Protection).");
+        if (batch.Succeeded && !res.Succeeded)
+        {
+            var svcState = _services.GetServiceState("WinDefend");
+            if (!svcState.Exists || !svcState.IsRunning)
+            {
+                var policyMsg = disable
+                    ? "Applied Defender cloud telemetry Group Policy (live Set-MpPreference skipped because WinDefend service is inactive or not installed)."
+                    : "Reverted Defender cloud telemetry Group Policy (live Set-MpPreference skipped because WinDefend service is inactive or not installed).";
+                _log.Success("Defender", policyMsg);
+                return new DefenderOperationResult(true, policyMsg);
+            }
+
+            var mpErr = FormatMpError(res, "Updated Defender Spynet policy, but Set-MpPreference reported an error (check Tamper Protection).");
+            _log.Warning("Defender", mpErr);
+            return new DefenderOperationResult(false, mpErr);
+        }
+
+        var batchErr = batch.Items.FirstOrDefault(i => !i.Succeeded)?.Message;
+        var err = !res.Succeeded
+            ? FormatMpError(res, "Updated Defender Spynet policy, but Set-MpPreference reported an error (check Tamper Protection).")
+            : (batchErr ?? "Failed to update Defender Spynet policy.");
         _log.Warning("Defender", err);
         return new DefenderOperationResult(false, err);
     }
@@ -166,7 +181,7 @@ public sealed class WindowsDefenderService
             return new DefenderOperationResult(true, $"Added {kind} exclusion: {clean}");
         }
 
-        var err = ExtractError(res, $"Failed to add {kind} exclusion '{clean}'.");
+        var err = FormatMpError(res, $"Failed to add {kind} exclusion '{clean}'.");
         _log.Error("Defender", err);
         return new DefenderOperationResult(false, err);
     }
@@ -192,27 +207,27 @@ public sealed class WindowsDefenderService
             return new DefenderOperationResult(true, $"Removed {kind} exclusion: {clean}");
         }
 
-        var err = ExtractError(res, $"Failed to remove {kind} exclusion '{clean}'.");
+        var err = FormatMpError(res, $"Failed to remove {kind} exclusion '{clean}'.");
         _log.Error("Defender", err);
         return new DefenderOperationResult(false, err);
     }
 
     public async Task<DefenderOperationResult> AddCommonDevExclusionsAsync(CancellationToken ct = default)
     {
-        // Pengecualian umum untuk memangkas lag kompilasi .NET / Node / IDE
+        // Pengecualian umum untuk memangkas lag kompilasi .NET / Node / IDE (tanpa mengecualikan .dll secara global)
         const string script =
             "$ErrorActionPreference = 'Stop'; " +
-            "Add-MpPreference -ExclusionExtension '.cs','.dll','.pdb','.obj','.nupkg'; " +
+            "Add-MpPreference -ExclusionExtension '.cs','.pdb','.obj','.nupkg'; " +
             "Add-MpPreference -ExclusionProcess 'dotnet.exe','msbuild.exe','node.exe','git.exe','devenv.exe'";
 
         var res = await RunPowerShellAsync(script, ct).ConfigureAwait(false);
         if (res.Succeeded)
         {
             _log.Success("Defender", "Added common developer extensions & toolchain process exclusions.");
-            return new DefenderOperationResult(true, "Added common developer exclusions (.cs, .dll, .pdb, dotnet.exe, msbuild.exe, node.exe, git.exe).");
+            return new DefenderOperationResult(true, "Added common developer exclusions (.cs, .pdb, .obj, .nupkg, dotnet.exe, msbuild.exe, node.exe, git.exe, devenv.exe).");
         }
 
-        var err = ExtractError(res, "Failed to add developer exclusions.");
+        var err = FormatMpError(res, "Failed to add developer exclusions.");
         _log.Error("Defender", err);
         return new DefenderOperationResult(false, err);
     }
@@ -230,12 +245,31 @@ public sealed class WindowsDefenderService
             return new DefenderOperationResult(false, blockedMsg);
         }
 
-        var tweak = TweakCatalog.GetById(DisablePolicyTweakId);
-        if (tweak is null)
+        // Fail-closed: jika status live Defender gagal terbaca, periksa fallback Registry atau tolak secara aman
+        if (!status.IsAvailable)
         {
-            return new DefenderOperationResult(false, "Defender disable policy definition was not found in catalog.");
+            var tamperReg = _registry.ReadValue(
+                RegistryRootHive.LocalMachine,
+                @"SOFTWARE\Microsoft\Windows Defender\Features",
+                "TamperProtection");
+            if (tamperReg.Existed && string.Equals(tamperReg.Value, "5", StringComparison.OrdinalIgnoreCase))
+            {
+                const string blockedMsg =
+                    "Tamper Protection is currently ON. Open Windows Security -> Virus & threat protection settings, turn OFF 'Tamper Protection', then click Disable again.";
+                _log.Warning("Defender", blockedMsg);
+                return new DefenderOperationResult(false, blockedMsg);
+            }
+
+            if (status.IsServiceRunning)
+            {
+                const string unverifiedMsg =
+                    "Unable to verify live Tamper Protection status while WinDefend is running. Refresh Defender status or turn OFF Tamper Protection in Windows Security before disabling Defender.";
+                _log.Warning("Defender", unverifiedMsg);
+                return new DefenderOperationResult(false, unverifiedMsg);
+            }
         }
 
+        var tweak = TweakCatalog.GetDefenderDisablePolicyTweak();
         var batch = await _engine
             .ApplyTweaksAsync([tweak], createAutoBackup, "Before Full Disable Windows Defender", ct)
             .ConfigureAwait(false);
@@ -261,32 +295,53 @@ public sealed class WindowsDefenderService
 
     public async Task<DefenderOperationResult> EnableDefenderFullAsync(CancellationToken ct = default)
     {
-        var tweak = TweakCatalog.GetById(DisablePolicyTweakId);
-        if (tweak is not null)
-        {
-            await _engine.RevertTweaksAsync([tweak], ct).ConfigureAwait(false);
-        }
+        var disableTweak = TweakCatalog.GetDefenderDisablePolicyTweak();
+        var tuneTweak = TweakCatalog.GetDefenderTuneTweak();
+
+        var disableBatch = await _engine.RevertTweaksAsync([disableTweak], ct).ConfigureAwait(false);
+        var tuneBatch = await _engine.RevertTweaksAsync([tuneTweak], ct).ConfigureAwait(false);
 
         const string mpScript =
-            "$ErrorActionPreference = 'SilentlyContinue'; " +
+            "$ErrorActionPreference = 'Stop'; " +
             "Set-MpPreference -DisableRealtimeMonitoring $false -DisableBehaviorMonitoring $false " +
-            "-DisableIOAVProtection $false -DisableScriptScanning $false -ScanAvgCPULoadFactor 50";
-        await RunPowerShellAsync(mpScript, ct).ConfigureAwait(false);
+            "-DisableIOAVProtection $false -DisableScriptScanning $false -MAPSReporting 2 -SubmitSamplesConsent 1 -ScanAvgCPULoadFactor 50";
+        var mpRes = await RunPowerShellAsync(mpScript, ct).ConfigureAwait(false);
 
-        const string msg = "Windows Defender policies reverted and Real-Time Protection re-enabled. Reboot recommended.";
-        _log.Success("Defender", msg);
-        return new DefenderOperationResult(true, msg, RequiresReboot: true);
+        if (disableBatch.Succeeded && tuneBatch.Succeeded && mpRes.Succeeded)
+        {
+            const string msg = "Windows Defender policies reverted and Real-Time Protection re-enabled. Reboot recommended.";
+            _log.Success("Defender", msg);
+            return new DefenderOperationResult(true, msg, RequiresReboot: true);
+        }
+
+        if (disableBatch.Succeeded && tuneBatch.Succeeded && !mpRes.Succeeded)
+        {
+            var svcState = _services.GetServiceState("WinDefend");
+            var formatted = FormatMpError(mpRes, "Defender policies reverted, but Set-MpPreference failed to re-enable Real-Time Protection.");
+            if (!svcState.Exists && formatted.Contains("not installed", StringComparison.OrdinalIgnoreCase))
+            {
+                const string notInstalledMsg = "Defender policies and scheduled tasks were reverted, but Windows Defender service (WinDefend) is not installed on this system.";
+                _log.Warning("Defender", notInstalledMsg);
+                return new DefenderOperationResult(false, notInstalledMsg, RequiresReboot: true);
+            }
+
+            _log.Warning("Defender", formatted);
+            return new DefenderOperationResult(false, formatted, RequiresReboot: true);
+        }
+
+        var err = !disableBatch.Succeeded
+            ? (disableBatch.Items.FirstOrDefault(i => !i.Succeeded)?.Message ?? "Failed to revert Defender disable policies.")
+            : (tuneBatch.Items.FirstOrDefault(i => !i.Succeeded)?.Message ?? "Failed to revert Defender cloud telemetry policy.");
+        _log.Warning("Defender", err);
+        return new DefenderOperationResult(false, err, RequiresReboot: true);
     }
 
-    private Task<ProcessExecutionResult> RunPowerShellAsync(string script, CancellationToken ct)
-    {
-        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
-        return _processRunner.RunAsync(
+    private Task<ProcessExecutionResult> RunPowerShellAsync(string script, CancellationToken ct, TimeSpan? timeout = null) =>
+        _processRunner.RunAsync(
             "powershell.exe",
-            $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {encoded}",
-            TimeSpan.FromSeconds(45),
+            PowerShellHelper.BuildArguments(script),
+            timeout ?? TimeSpan.FromSeconds(45),
             ct);
-    }
 
     private static string GetExclusionParameter(DefenderExclusionKind kind) => kind switch
     {
@@ -296,13 +351,40 @@ public sealed class WindowsDefenderService
         _ => "ExclusionPath"
     };
 
-    private static string SanitizeExclusionValue(string raw) =>
-        raw.Trim().Replace("'", string.Empty).Replace("\"", string.Empty);
-
-    private static string ExtractError(ProcessExecutionResult res, string fallback)
+    private static string SanitizeExclusionValue(string raw)
     {
-        var detail = string.IsNullOrWhiteSpace(res.StandardError) ? res.StandardOutput : res.StandardError;
-        return string.IsNullOrWhiteSpace(detail) ? fallback : detail.Trim();
+        var trimmed = raw.Trim().Trim('"').Trim();
+        return string.IsNullOrWhiteSpace(trimmed) ? string.Empty : PowerShellHelper.EscapeSingleQuoted(trimmed);
+    }
+
+    private string FormatMpError(ProcessExecutionResult res, string fallback)
+    {
+        var cleaned = PowerShellHelper.ExtractError(res, string.Empty);
+        var combined = $"{cleaned} {res.StandardError}";
+        var isMpUnavailableSignature =
+            combined.Contains("Invalid class", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("0x80041010", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("0x80070422", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("0x800106ba", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("MSFT_MpPreference", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("not recognized", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("service cannot be started", StringComparison.OrdinalIgnoreCase);
+
+        if (isMpUnavailableSignature)
+        {
+            var svcState = _services.GetServiceState("WinDefend");
+            if (!svcState.Exists)
+            {
+                return "Windows Defender service (WinDefend) is not installed on this system. Live Defender preferences and exclusions cannot be modified.";
+            }
+
+            if (!svcState.IsRunning)
+            {
+                return "Windows Defender service (WinDefend) is currently stopped or disabled by policy. Re-enable Defender (and reboot if needed) before modifying CPU cap or exclusions.";
+            }
+        }
+
+        return string.IsNullOrWhiteSpace(cleaned) ? fallback : cleaned;
     }
 
     private static void ParseStatusJson(string json, DefenderStatusInfo target)

@@ -269,7 +269,8 @@ public sealed class PortableStorageService
 
         var files = new DirectoryInfo(Paths.BackupsDirectory)
             .GetFiles("*.json")
-            .OrderByDescending(f => f.CreationTimeUtc)
+            .OrderByDescending(f => f.LastWriteTimeUtc)
+            .ThenByDescending(f => f.Name, StringComparer.OrdinalIgnoreCase)
             .Skip(maxRetention)
             .ToList();
 

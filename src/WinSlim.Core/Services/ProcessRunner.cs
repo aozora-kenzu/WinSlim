@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 using WinSlim.Core.Services.Abstractions;
@@ -13,6 +14,8 @@ public sealed class ProcessRunner : IProcessRunner
         TimeSpan? timeout = null,
         CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
+
         var effectiveTimeout = timeout ?? TimeSpan.FromSeconds(45);
         var psi = new ProcessStartInfo
         {
@@ -27,31 +30,26 @@ public sealed class ProcessRunner : IProcessRunner
         };
 
         using var process = new Process { StartInfo = psi };
-        var stdout = new StringBuilder();
-        var stderr = new StringBuilder();
 
-        process.OutputDataReceived += (_, e) =>
+        try
         {
-            if (e.Data is not null)
+            if (!process.Start())
             {
-                stdout.AppendLine(e.Data);
+                return new ProcessExecutionResult(-1, string.Empty, $"Failed to start '{fileName}'.", false);
             }
-        };
-        process.ErrorDataReceived += (_, e) =>
+        }
+        catch (Win32Exception ex)
         {
-            if (e.Data is not null)
-            {
-                stderr.AppendLine(e.Data);
-            }
-        };
-
-        if (!process.Start())
+            return new ProcessExecutionResult(-1, string.Empty, $"Failed to start '{fileName}': {ex.Message}", false);
+        }
+        catch (FileNotFoundException ex)
         {
-            return new ProcessExecutionResult(-1, string.Empty, $"Failed to start process: {fileName}", false);
+            return new ProcessExecutionResult(-1, string.Empty, $"Failed to start '{fileName}': {ex.Message}", false);
         }
 
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
+        // Baca stdout & stderr secara penuh menggunakan ReadToEndAsync untuk menghindari race condition & output terpotong
+        var stdoutTask = process.StandardOutput.ReadToEndAsync();
+        var stderrTask = process.StandardError.ReadToEndAsync();
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeoutCts.CancelAfter(effectiveTimeout);
@@ -59,13 +57,16 @@ public sealed class ProcessRunner : IProcessRunner
         try
         {
             await process.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+            var stdout = await stdoutTask.ConfigureAwait(false);
+            var stderr = await stderrTask.ConfigureAwait(false);
+
             return new ProcessExecutionResult(
                 process.ExitCode,
-                stdout.ToString().Trim(),
-                stderr.ToString().Trim(),
+                stdout.Trim(),
+                stderr.Trim(),
                 false);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
             try
             {
@@ -79,9 +80,28 @@ public sealed class ProcessRunner : IProcessRunner
                 // Abaikan error saat mematikan proses yang sudah keluar
             }
 
+            if (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+
+            string partialStdout = string.Empty;
+            try
+            {
+                await Task.WhenAny(stdoutTask, Task.Delay(2000)).ConfigureAwait(false);
+                if (stdoutTask.IsCompletedSuccessfully)
+                {
+                    partialStdout = stdoutTask.Result.Trim();
+                }
+            }
+            catch
+            {
+                // Abaikan error pembacaan parsial saat timeout
+            }
+
             return new ProcessExecutionResult(
                 -1,
-                stdout.ToString().Trim(),
+                partialStdout,
                 $"Process timed out after {effectiveTimeout.TotalSeconds:0}s.",
                 true);
         }

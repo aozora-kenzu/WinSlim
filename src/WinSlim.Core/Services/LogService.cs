@@ -43,7 +43,7 @@ public sealed partial class LogService
 
     public void Write(LogLevel level, string source, string message)
     {
-        var sanitized = RedactSensitiveText(message);
+        var sanitized = NormalizeSingleLine(RedactSensitiveText(message));
         var entry = new LogEntry(DateTime.Now, level, source, sanitized);
 
         lock (_sync)
@@ -56,6 +56,11 @@ public sealed partial class LogService
 
             try
             {
+                if (!Directory.Exists(_paths.LogsDirectory))
+                {
+                    Directory.CreateDirectory(_paths.LogsDirectory);
+                }
+
                 var logFile = Path.Combine(_paths.LogsDirectory, $"winslim-{entry.TimestampLocal:yyyy-MM-dd}.log");
                 File.AppendAllText(logFile, entry.FormattedLine + Environment.NewLine);
             }
@@ -105,9 +110,23 @@ public sealed partial class LogService
         return redacted;
     }
 
+    // Normalisasi pesan log menjadi satu baris rapi agar panel Live Logs dan file .log tidak terpecah
+    public static string NormalizeSingleLine(string? input)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            return string.Empty;
+        }
+
+        return SingleLineWhitespaceRegex().Replace(input, " ").Trim();
+    }
+
     [GeneratedRegex(@"([A-Za-z]:)\\Users\\[^\\/\s""']+", RegexOptions.IgnoreCase)]
     private static partial Regex UserPathRegex();
 
-    [GeneratedRegex(@"(token|secret|apikey|password|authorization)\s*[:=]\s*\S+", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(token|secret|apikey|password|authorization)\s*[:=]\s*(?:(?:Bearer|Basic|Token)\s+)?\S+", RegexOptions.IgnoreCase)]
     private static partial Regex TokenPatternRegex();
+
+    [GeneratedRegex(@"[\r\n\t ]+")]
+    private static partial Regex SingleLineWhitespaceRegex();
 }

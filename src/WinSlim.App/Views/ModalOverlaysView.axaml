@@ -75,7 +75,7 @@
 
           <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="12">
             <TextBlock Grid.Column="0" VerticalAlignment="Center"
-                       Text="Auto-backup snapshot will be saved before modifying Windows."
+                       Text="{Binding DryRunBackupNotice}"
                        FontSize="11" Foreground="{StaticResource TextMutedBrush}" />
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
               <Button Classes="btn" Command="{Binding CloseDryRunModalCommand}">
@@ -167,7 +167,7 @@
               <TextBlock Grid.Row="2" Grid.Column="0" Text="Email" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" />
               <Button Grid.Row="2" Grid.Column="1" Classes="link-clean" HorizontalAlignment="Left"
                       Content="{Binding DeveloperEmail}"
-                      Command="{Binding OpenUrlCommand}" CommandParameter="mailto:aozora@botsec.dev" />
+                      Command="{Binding OpenUrlCommand}" CommandParameter="{Binding DeveloperEmailMailto}" />
 
               <TextBlock Grid.Row="3" Grid.Column="0" Text="Website" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" />
               <Button Grid.Row="3" Grid.Column="1" Classes="link-clean" HorizontalAlignment="Left"

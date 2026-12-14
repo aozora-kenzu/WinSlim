@@ -202,6 +202,23 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
 
+              <TextBlock Text="POWER PLAN ENTRIES" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource AccentGreenBrush}" Margin="0,6,0,0" />
+              <ItemsControl ItemsSource="{Binding SelectedSnapshot.PowerEntries}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Background="{StaticResource BgDarkerBrush}" BorderBrush="{StaticResource BorderSubtleBrush}"
+                            BorderThickness="1" CornerRadius="4" Padding="8,6" Margin="0,0,0,4">
+                      <TextBlock FontSize="11" Foreground="{StaticResource TextPrimaryBrush}" TextWrapping="Wrap">
+                        <Run Text="Original: " Foreground="{StaticResource TextSecondaryBrush}" />
+                        <Run Text="{Binding OriginalSchemeGuid}" FontWeight="Bold" />
+                        <Run Text=" -> Planned: " Foreground="{StaticResource TextSecondaryBrush}" />
+                        <Run Text="{Binding PlannedSchemeGuid}" />
+                      </TextBlock>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+
             </StackPanel>
           </ScrollViewer>
         </Grid>

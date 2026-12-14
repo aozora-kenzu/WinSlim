@@ -2,7 +2,7 @@
 
 <img src="src/WinSlim.App/Assets/appicon.png" alt="WinSlim Logo" width="96" height="96" />
 
-<h1>WinSlim v1 (v1.0.0)</h1>
+<h1>WinSlim v1 (v1.0.1)</h1>
 
 <p><strong>Native Portable Windows 10/11 Runtime Debloater &amp; System Optimizer</strong><br />
 Built with <strong>.NET 10</strong> + <strong>Avalonia UI 12</strong> &middot; Zero WebView2 Overhead &middot; Zed.dev Layout with Strict GitHub Dark Theme &amp; Ioskeley Mono</p>
@@ -46,10 +46,10 @@ Compiled natively on **.NET 10** and **Avalonia UI 12**, WinSlim runs with zero 
 
 ## Screenshots
 
-| System Overview (`Overview` — Metrics & Presets) | System Tweaks (`Tweaks` — 40 Curated Optimizations) |
+| System Overview (`Overview` — Metrics & Presets) | System Tweaks (`Tweaks` — 76 Curated Optimizations) |
 | :---: | :---: |
 | <img src="docs/screenshots/overview.png" alt="System Overview and Curated Presets" /> | <img src="docs/screenshots/tweaks.png" alt="System Tweaks and Debloat Catalog" /> |
-| **Personalize (`Personalize` — 21 Live Shell Toggles)** | **UWP & Provisioned Apps (`Apps` — Protected Allowlist)** |
+| **Personalize (`Personalize` — 36 Live Shell Toggles)** | **UWP & Provisioned Apps (`Apps` — Protected Allowlist)** |
 | <img src="docs/screenshots/personalize.png" alt="Personalize and Windows Shell Toggles" /> | <img src="docs/screenshots/apps.png" alt="UWP and Provisioned Apps Manager" /> |
 | **Windows Defender Control (`Defender` — Tuning & Exclusions)** | **Services & Scheduled Tasks (`Services & Tasks`)** |
 | <img src="docs/screenshots/defender.png" alt="Windows Defender Control and Exclusions" /> | <img src="docs/screenshots/services-tasks.png" alt="Windows Services and Scheduled Tasks" /> |
@@ -60,20 +60,20 @@ Compiled natively on **.NET 10** and **Avalonia UI 12**, WinSlim runs with zero 
 
 ## Highlights
 
-- **Curated 40-Tweak Catalog & 3 One-Click Presets**
-  Verified optimizations across 6 categories (`Privacy & Telemetry`, `UI & Shell`, `Services`, `Scheduled Tasks`, `Power & Performance`, `Network & Ads`) with `Safe`, `Moderate`, and `Advanced` risk tiers plus `Safe Recommended`, `Balanced Slim`, and `Gaming / Low Latency` presets.
+- **Curated 76-Tweak Catalog & 4 One-Click Presets**
+  Verified optimizations across 7 categories (`Privacy & Telemetry`, `UI & Shell`, `Services`, `Scheduled Tasks`, `Power & Performance`, `Network & Ads`, `Security & Hardening`) with `Safe`, `Moderate`, and `Advanced` risk tiers plus `Safe Recommended`, `Balanced Slim`, `Gaming / Low Latency`, and `Developer Workstation` presets.
 - **Windows Defender Control & Exclusions**
   Dedicated `Defender` workspace with live Real-Time & Tamper Protection inspection, background scan CPU cap (`10%`/`15%`/`50%`), Cloud/Sample telemetry toggle, Path/Extension/Process Exclusions Manager (with 1-click developer exclusions), and Advanced Full Disable/Re-Enable policies with automatic backup.
 - **Personalize & Windows Shell Toggles**
-  Dedicated `Personalize` page featuring 21 instant live toggles across 4 groups (`Theme & Visuals`, `Taskbar & Start Menu`, `File Explorer & Context Menu`, `Usability & Quality-of-Life`), including Windows Dark Theme, Classic Full Context Menu (Windows 11), Left Taskbar Alignment, Taskbar Clock Seconds, File Extensions, Hidden Files, Compact Mode, Sticky Keys, Verbose Boot, and 1-click Reset Defaults.
+  Dedicated `Personalize` page featuring 36 instant live toggles across 4 groups (`Theme & Visuals`, `Taskbar & Start Menu`, `File Explorer & Context Menu`, `Usability & Quality-of-Life`), including Windows Dark Theme, Classic Full Context Menu (Windows 11), Left Taskbar Alignment, Taskbar Clock Seconds, File Extensions, Hidden Files, Compact Mode, Sticky Keys, Verbose Boot, native `sudo`, and 1-click Reset Defaults.
 - **Live State Detection & Mandatory Dry-Run Preview**
-  Scans current Windows state (`Applied`, `Partial`, `Default`) and previews exact Registry, Service, Scheduled Task, and Power Plan diffs before execution.
+  Scans current Windows state (`Applied`, `Partial`, `Default`, `NotApplicable`) and previews exact Registry, Service, Scheduled Task, and Power Plan diffs before execution.
 - **Deterministic JSON Backup & 1-Click Rollback**
   Captures original values and existence flags (`Existed = true/false`) so rollback removes newly added Registry keys cleanly and restores previous startup modes. Also supports creating Windows System Restore Points and Exporting/Importing portable JSON profiles.
 - **UWP & Provisioned Appx Manager with Strict System Allowlist**
-  Identifies installed and provisioned bloatware while strictly protecting critical Windows packages (`Microsoft.WindowsStore`, `Microsoft.DesktopAppInstaller`, `Microsoft.WindowsTerminal`, `VCLibs`, `UI.Xaml`, `NET.Native`, `WindowsAppRuntime`, `SecHealthUI`) from accidental removal. Includes `winget` reinstall support.
+  Identifies installed and provisioned bloatware while strictly protecting critical Windows packages (`Microsoft.WindowsStore`, `Microsoft.DesktopAppInstaller`, `Microsoft.WindowsTerminal`, `VCLibs`, `UI.Xaml`, `NET.Native`, `WindowsAppRuntime`, `SecHealthUI`) from accidental removal. Writes `AppxAllUserStore\Deprovisioned` anti-reinstall keys when deprovisioning and automatically clears them on `winget` reinstall.
 - **Zed.dev Layout & Strict GitHub Dark Theme**
-  Frameless custom titlebar with `ADMIN` indicator, collapsible left sidebar (`Ctrl+B`) (`Overview`, `Tweaks`, `Personalize`, `Apps`, `Defender`, `Services & Tasks`, `Backups`, `Settings`), collapsible & vertically resizable bottom Live Logs dock, embedded `IoskeleyMono` font, embedded Hugeicons SVG vectors, custom in-app toasts/modals, and DPI-aware centered startup with persistent multi-monitor window geometry (`data/window-state.json`).
+  Frameless custom titlebar with `ADMIN` indicator, collapsible left sidebar (`Ctrl+B`) (`Overview`, `Tweaks`, `Personalize`, `Apps`, `Defender`, `Services & Tasks`, `Backups`, `Settings`), collapsible & vertically resizable bottom Live Logs dock (with line wrapping, auto-scroll, and one-click `Copy`), embedded `IoskeleyMono` font, embedded Hugeicons SVG vectors, custom in-app toasts/modals, and DPI-aware centered startup with persistent multi-monitor window geometry (`data/window-state.json`).
 
 ---
 
@@ -81,12 +81,12 @@ Compiled natively on **.NET 10** and **Avalonia UI 12**, WinSlim runs with zero 
 
 | Area | Included Features |
 | :--- | :--- |
-| **Overview & Presets** | OS edition/build detection, CPU & live RAM metrics, Optimization Score, 3 built-in presets with Dry-Run Preview, Explorer restart helper |
-| **System Tweaks** | 40 verified tweaks with category/risk/status filters, real-time search, batch Preview & Apply, batch Revert, Advanced safety lock |
-| **Personalize & Shell** | 21 instant live toggles for Dark Theme, Classic Windows 11 Context Menu, Left Taskbar, Clock Seconds, File Extensions, Hidden Files, Compact Mode, Sticky Keys, Verbose Boot & Reset Defaults |
-| **Defender Control** | Live Real-Time & Tamper Protection status, Scan CPU cap (`10%`/`15%`/`50%`), Cloud telemetry toggle, Path/Extension/Process Exclusions Manager, Full Disable/Re-Enable policies (Advanced) |
-| **UWP / Appx Apps** | Installed & Provisioned package scanner, `Safe` / `Optional` / `Protected` badges, protected critical allowlist, batch removal, `winget` reinstall |
-| **Services & Tasks** | Live Win32 SCM service startup control (`Disable` / `Manual`) and live telemetry Scheduled Task toggle |
+| **Overview & Presets** | OS edition/build detection, CPU & live RAM metrics, Optimization Score, 4 built-in presets (including `Developer Workstation`) in a 2×2 grid with Dry-Run Preview, Explorer restart helper |
+| **System Tweaks** | 76 verified tweaks across 7 categories with category/risk/status filters, real-time search, batch Preview & Apply, batch Revert, Advanced safety lock |
+| **Personalize & Shell** | 36 instant live toggles for Dark Theme, Classic Windows 11 Context Menu, Left Taskbar, Clock Seconds, File Extensions, Hidden Files, Compact Mode, Sticky Keys, Verbose Boot, native `sudo` & Reset Defaults |
+| **Defender Control** | Live Real-Time & Tamper Protection status (with missing/inactive `WinDefend` detection), Scan CPU cap (`10%`/`15%`/`50%`), Cloud telemetry toggle, Path/Extension/Process Exclusions Manager, Full Disable/Re-Enable policies (Advanced) |
+| **UWP / Appx Apps** | Installed & Provisioned package scanner, `Safe` / `Optional` / `Protected` badges, protected critical allowlist, batch removal with `Deprovisioned` anti-reinstall guard, `winget` reinstall |
+| **Services & Tasks** | Live Win32 SCM service startup control (`Disable` / `Manual` across 21 services) and live telemetry Scheduled Task toggle (12 tasks) |
 | **Backups & Profiles** | Automatic pre-apply snapshots, manual full baseline snapshots, before/after inspector, 1-click restore, JSON profile Export/Import, Windows Restore Point |
 | **Portable Architecture** | Single-file `WinSlim.exe`, all runtime files stored in local `data/`, automatic user-path/token redaction in logs, GitHub Releases update checker |
 
@@ -94,7 +94,7 @@ Compiled natively on **.NET 10** and **Avalonia UI 12**, WinSlim runs with zero 
 
 ## Portable Setup & Directory Layout
 
-1. Download either the standalone `WinSlim.exe` or `WinSlim-v1.0.0-win-x64-portable.zip` from Releases.
+1. Download either the standalone `WinSlim.exe` or `WinSlim-v1.0.1-win-x64-portable.zip` from Releases.
 2. Verify file integrity with the accompanying `.sha256` checksum:
    ```powershell
    Get-FileHash .\WinSlim.exe -Algorithm SHA256
@@ -154,6 +154,7 @@ WinSlim/
 ├── build.bat
 ├── CHANGELOG.md
 ├── CHANGELOG_v1.0.0.md
+├── CHANGELOG_v1.0.1.md
 ├── LICENSE
 ├── README.md
 ├── WinSlim.slnx

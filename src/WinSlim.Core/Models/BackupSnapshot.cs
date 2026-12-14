@@ -28,6 +28,7 @@ public sealed class RegistrySnapshotEntry
     public RegistryDataKind ValueKind { get; set; } = RegistryDataKind.DWord;
     public string? OriginalValue { get; set; }
     public string? PlannedNewValue { get; set; }
+    public string? DeleteSubKeyTreeOnRestore { get; set; }
 }
 
 public sealed class ServiceSnapshotEntry

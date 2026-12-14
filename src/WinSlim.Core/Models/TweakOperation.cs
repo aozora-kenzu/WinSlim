@@ -10,7 +10,8 @@ public enum TweakCategory
     Services,
     ScheduledTasks,
     PowerAndPerformance,
-    NetworkAndAds
+    NetworkAndAds,
+    SecurityAndHardening
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -27,7 +28,8 @@ public enum TweakStatus
     Unknown,
     Default,
     Partial,
-    Applied
+    Applied,
+    NotApplicable
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -52,7 +54,9 @@ public enum RegistryDataKind
     DWord,
     QWord,
     String,
-    ExpandString
+    ExpandString,
+    Binary,
+    MultiString
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -79,6 +83,7 @@ public sealed class TweakOperation
     public string? ApplyValue { get; init; }
     public string? DefaultValue { get; init; }
     public bool DeleteValueOnRevert { get; init; }
+    public string? DeleteSubKeyTreeOnRevert { get; init; }
 
     // Properti operasi Windows Service
     public string ServiceName { get; init; } = string.Empty;
@@ -111,7 +116,8 @@ public sealed class TweakOperation
         RegistryDataKind kind,
         string applyValue,
         string? defaultValue = null,
-        bool deleteValueOnRevert = false) => new()
+        bool deleteValueOnRevert = false,
+        string? deleteSubKeyTreeOnRevert = null) => new()
         {
             Kind = TweakOperationKind.Registry,
             Hive = hive,
@@ -120,7 +126,8 @@ public sealed class TweakOperation
             ValueKind = kind,
             ApplyValue = applyValue,
             DefaultValue = defaultValue,
-            DeleteValueOnRevert = deleteValueOnRevert
+            DeleteValueOnRevert = deleteValueOnRevert,
+            DeleteSubKeyTreeOnRevert = deleteSubKeyTreeOnRevert
         };
 
     public static TweakOperation Service(

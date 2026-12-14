@@ -133,5 +133,10 @@ public sealed class PortableStorageTests
         Assert.DoesNotContain("supersecret123", redacted);
         Assert.Contains(@"C:\Users\<user>", redacted);
         Assert.Contains("token=<redacted>", redacted);
+
+        var authHeader = "Request failed Authorization: Bearer eyJsecret123.token.sig";
+        var redactedAuth = LogService.RedactSensitiveText(authHeader);
+        Assert.DoesNotContain("eyJsecret123", redactedAuth);
+        Assert.Contains("Authorization=<redacted>", redactedAuth);
     }
 }

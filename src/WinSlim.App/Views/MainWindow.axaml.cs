@@ -1,9 +1,12 @@
+using System.Collections.Specialized;
 using System.Runtime.Versioning;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using WinSlim.App.ViewModels;
 using WinSlim.Core.Models;
 using WinSlim.Core.Services;
@@ -65,6 +68,7 @@ public partial class MainWindow : Window
         PositionChanged += OnWindowPositionChanged;
         PropertyChanged += OnWindowPropertyChanged;
         Closing += OnWindowClosing;
+        _viewModel.LogEntries.CollectionChanged += OnLogEntriesChanged;
 
         RestoreSavedWindowState();
     }
@@ -179,13 +183,19 @@ public partial class MainWindow : Window
 
     private void OnWindowClosing(object? sender, WindowClosingEventArgs e)
     {
+        if (_viewModel is not null)
+        {
+            _viewModel.LogEntries.CollectionChanged -= OnLogEntriesChanged;
+        }
+
         try
         {
             var isMax = WindowState == WindowState.Maximized;
-            var hasValidPos = !isMax || _hasTrackedNormalBounds;
-            var pos = isMax && _hasTrackedNormalBounds ? _lastNormalPosition : Position;
-            var width = isMax ? _lastNormalSize.Width : (Bounds.Width >= MinWidth ? Bounds.Width : Width);
-            var height = isMax ? _lastNormalSize.Height : (Bounds.Height >= MinHeight ? Bounds.Height : Height);
+            var isNormal = WindowState == WindowState.Normal;
+            var hasValidPos = isNormal || _hasTrackedNormalBounds;
+            var pos = !isNormal && _hasTrackedNormalBounds ? _lastNormalPosition : Position;
+            var width = !isNormal ? _lastNormalSize.Width : (Bounds.Width >= MinWidth ? Bounds.Width : Width);
+            var height = !isNormal ? _lastNormalSize.Height : (Bounds.Height >= MinHeight ? Bounds.Height : Height);
 
             _storage.SaveWindowState(new WindowStateData
             {
@@ -314,6 +324,39 @@ public partial class MainWindow : Window
         if (_viewModel.LogsPanelHeight > max)
         {
             _viewModel.LogsPanelHeight = max;
+        }
+    }
+
+    private void OnLogEntriesChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Reset)
+        {
+            Dispatcher.UIThread.Post(() => LogsScrollViewer?.ScrollToEnd(), DispatcherPriority.Background);
+        }
+    }
+
+    private async void OnCopyLogsClick(object? sender, RoutedEventArgs e)
+    {
+        if (_viewModel is null || _viewModel.LogEntries.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is null)
+            {
+                return;
+            }
+
+            var text = string.Join(Environment.NewLine, _viewModel.LogEntries.Select(entry => entry.FormattedLine));
+            await clipboard.SetTextAsync(text);
+            _viewModel.ShowToast("Logs Copied", $"Copied {_viewModel.LogEntries.Count} log entries to clipboard.", LogLevel.Info);
+        }
+        catch (Exception ex)
+        {
+            _viewModel.ShowToast("Copy Failed", ex.Message, LogLevel.Warning);
         }
     }
 

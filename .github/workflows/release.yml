@@ -26,6 +26,20 @@ jobs:
         run: |
           $tag = "${{ github.ref_name }}"
           $ver = $tag.TrimStart('v')
+
+          # Verify release tag version matches AppMetadata.cs and both .csproj files
+          $appMetaContent = Get-Content -Path 'src\WinSlim.Core\AppMetadata.cs' -Raw -Encoding UTF8
+          if ($appMetaContent -notmatch "Version\s*=\s*`"$([Regex]::Escape($ver))`"") {
+            throw "AppMetadata.Version in src/WinSlim.Core/AppMetadata.cs does not match tag version '$ver'."
+          }
+
+          foreach ($projPath in @('src\WinSlim.Core\WinSlim.Core.csproj', 'src\WinSlim.App\WinSlim.App.csproj')) {
+            $projContent = Get-Content -Path $projPath -Raw -Encoding UTF8
+            if ($projContent -notmatch "<Version>$([Regex]::Escape($ver))</Version>") {
+              throw "<Version> in $projPath does not match tag version '$ver'."
+            }
+          }
+
           $lines = Get-Content -Path 'CHANGELOG.md' -Encoding UTF8
           $startIdx = -1
           for ($i = 0; $i -lt $lines.Count; $i++) {

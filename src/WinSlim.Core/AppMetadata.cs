@@ -6,7 +6,7 @@ namespace WinSlim.Core;
 public static class AppMetadata
 {
     public const string AppName = "WinSlim";
-    public const string Version = "1.0.0";
+    public const string Version = "1.0.1";
     public const string Tagline = "Portable Windows 10/11 Runtime Debloater & System Optimizer";
     public const string Developer = "Aozora Kenzu";
     public const string Organization = "AKZ Team";

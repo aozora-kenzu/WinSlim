@@ -23,6 +23,10 @@ public sealed class GitHubUpdateService
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, apiUrl);
             req.Headers.Accept.ParseAdd("application/vnd.github+json");
+            if (_httpClient.DefaultRequestHeaders.UserAgent.Count == 0)
+            {
+                req.Headers.UserAgent.ParseAdd($"{AppMetadata.AppName}/{AppMetadata.Version}");
+            }
 
             using var resp = await _httpClient.SendAsync(req, ct).ConfigureAwait(false);
             if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
@@ -90,7 +94,15 @@ public sealed class GitHubUpdateService
             return false;
         }
 
-        return candidate > current;
+        if (candidate != current)
+        {
+            return candidate > current;
+        }
+
+        // Anggap rilis stabil lebih baru daripada build pra-rilis dengan nomor versi sama
+        var currentIsPre = currentVersion.Contains('-');
+        var candidateIsPre = candidateVersion.Contains('-');
+        return currentIsPre && !candidateIsPre;
     }
 
     private static string Normalize(string v)

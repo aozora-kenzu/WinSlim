@@ -33,13 +33,14 @@ public sealed partial class TweakEngine
     public async Task<IReadOnlyList<TweakScanResult>> ScanAllAsync(CancellationToken ct = default)
     {
         var activePowerGuid = await GetActivePowerSchemeGuidAsync(ct).ConfigureAwait(false);
+        var taskCache = new Dictionary<string, ScheduledTaskStateSnapshot>(StringComparer.OrdinalIgnoreCase);
         var tweaks = TweakCatalog.GetAll();
         var results = new List<TweakScanResult>(tweaks.Count);
 
         foreach (var tweak in tweaks)
         {
             ct.ThrowIfCancellationRequested();
-            results.Add(await ScanTweakInternalAsync(tweak, activePowerGuid, ct).ConfigureAwait(false));
+            results.Add(await ScanTweakInternalAsync(tweak, activePowerGuid, taskCache, ct).ConfigureAwait(false));
         }
 
         return results;
@@ -52,7 +53,7 @@ public sealed partial class TweakEngine
             ? await GetActivePowerSchemeGuidAsync(ct).ConfigureAwait(false)
             : string.Empty;
 
-        return await ScanTweakInternalAsync(tweak, activePowerGuid, ct).ConfigureAwait(false);
+        return await ScanTweakInternalAsync(tweak, activePowerGuid, null, ct).ConfigureAwait(false);
     }
 
     public async Task<DryRunPreview> BuildDryRunPreviewAsync(
@@ -135,7 +136,8 @@ public sealed partial class TweakEngine
                             Existed = currentReg.Existed,
                             ValueKind = currentReg.Existed ? currentReg.ValueKind : op.ValueKind,
                             OriginalValue = currentReg.Value,
-                            PlannedNewValue = op.ApplyValue
+                            PlannedNewValue = op.ApplyValue,
+                            DeleteSubKeyTreeOnRestore = op.DeleteSubKeyTreeOnRevert
                         });
                         break;
 
@@ -224,6 +226,7 @@ public sealed partial class TweakEngine
         }
 
         var itemResults = new List<TweakItemExecutionResult>(list.Count);
+        var succeededTweaks = new List<TweakDefinition>(list.Count);
         foreach (var tweak in list)
         {
             ct.ThrowIfCancellationRequested();
@@ -234,6 +237,7 @@ public sealed partial class TweakEngine
                     await ExecuteOperationAsync(op, isRevert: false, ct).ConfigureAwait(false);
                 }
 
+                succeededTweaks.Add(tweak);
                 itemResults.Add(new TweakItemExecutionResult
                 {
                     TweakId = tweak.Id,
@@ -243,7 +247,7 @@ public sealed partial class TweakEngine
                 });
                 _log.Success("TweakEngine", $"Applied tweak: {tweak.Name}");
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 itemResults.Add(new TweakItemExecutionResult
                 {
@@ -259,8 +263,8 @@ public sealed partial class TweakEngine
         return new TweakBatchResult
         {
             BackupSnapshotId = snapshotId,
-            RequiresReboot = list.Any(t => t.RequiresReboot),
-            RequiresExplorerRestart = list.Any(t => t.RequiresExplorerRestart),
+            RequiresReboot = succeededTweaks.Any(t => t.RequiresReboot),
+            RequiresExplorerRestart = succeededTweaks.Any(t => t.RequiresExplorerRestart),
             Items = itemResults
         };
     }
@@ -271,6 +275,7 @@ public sealed partial class TweakEngine
     {
         var list = tweaks.ToList();
         var itemResults = new List<TweakItemExecutionResult>(list.Count);
+        var succeededTweaks = new List<TweakDefinition>(list.Count);
 
         foreach (var tweak in list)
         {
@@ -282,6 +287,7 @@ public sealed partial class TweakEngine
                     await ExecuteOperationAsync(op, isRevert: true, ct).ConfigureAwait(false);
                 }
 
+                succeededTweaks.Add(tweak);
                 itemResults.Add(new TweakItemExecutionResult
                 {
                     TweakId = tweak.Id,
@@ -291,7 +297,7 @@ public sealed partial class TweakEngine
                 });
                 _log.Success("TweakEngine", $"Reverted tweak: {tweak.Name}");
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 itemResults.Add(new TweakItemExecutionResult
                 {
@@ -306,8 +312,8 @@ public sealed partial class TweakEngine
 
         return new TweakBatchResult
         {
-            RequiresReboot = list.Any(t => t.RequiresReboot),
-            RequiresExplorerRestart = list.Any(t => t.RequiresExplorerRestart),
+            RequiresReboot = succeededTweaks.Any(t => t.RequiresReboot),
+            RequiresExplorerRestart = succeededTweaks.Any(t => t.RequiresExplorerRestart),
             Items = itemResults
         };
     }
@@ -324,8 +330,15 @@ public sealed partial class TweakEngine
             {
                 if (!entry.Existed)
                 {
-                    // Hapus value yang awalnya belum ada agar sistem kembali persis seperti semula
-                    _registry.DeleteValue(entry.Hive, entry.SubKeyPath, entry.ValueName);
+                    // Hapus subkey tree atau value yang awalnya belum ada agar sistem kembali persis seperti semula
+                    if (!string.IsNullOrWhiteSpace(entry.DeleteSubKeyTreeOnRestore))
+                    {
+                        _registry.DeleteSubKeyTree(entry.Hive, entry.DeleteSubKeyTreeOnRestore);
+                    }
+                    else
+                    {
+                        _registry.DeleteValue(entry.Hive, entry.SubKeyPath, entry.ValueName);
+                    }
                 }
                 else if (entry.OriginalValue is not null)
                 {
@@ -333,7 +346,7 @@ public sealed partial class TweakEngine
                 }
                 restored++;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 errors.Add($"Registry {entry.SubKeyPath}\\{entry.ValueName}: {ex.Message}");
             }
@@ -363,7 +376,7 @@ public sealed partial class TweakEngine
                 }
                 restored++;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 errors.Add($"Service {entry.ServiceName}: {ex.Message}");
             }
@@ -382,7 +395,7 @@ public sealed partial class TweakEngine
                 await _tasks.SetTaskEnabledAsync(entry.TaskPath, entry.OriginalEnabled, ct).ConfigureAwait(false);
                 restored++;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 errors.Add($"Task {entry.TaskPath}: {ex.Message}");
             }
@@ -401,7 +414,7 @@ public sealed partial class TweakEngine
                 await SetActivePowerSchemeGuidAsync(entry.OriginalSchemeGuid, ct).ConfigureAwait(false);
                 restored++;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 errors.Add($"PowerPlan {entry.OriginalSchemeGuid}: {ex.Message}");
             }
@@ -442,56 +455,110 @@ public sealed partial class TweakEngine
 
     private async Task SetActivePowerSchemeGuidAsync(string guid, CancellationToken ct)
     {
-        var res = await _processRunner
-            .RunAsync("powercfg.exe", $"/SETACTIVE {guid}", TimeSpan.FromSeconds(10), ct)
-            .ConfigureAwait(false);
-
-        if (!res.Succeeded)
+        if (!Guid.TryParse(guid, out var parsedGuid))
         {
-            // Jika skema High Performance tersembunyi di perangkat Modern Standby, coba duplikasi dulu
-            await _processRunner
-                .RunAsync("powercfg.exe", $"-duplicatescheme {guid}", TimeSpan.FromSeconds(10), ct)
-                .ConfigureAwait(false);
+            throw new ArgumentException($"Invalid power scheme GUID: '{guid}'.", nameof(guid));
+        }
 
-            var retry = await _processRunner
-                .RunAsync("powercfg.exe", $"/SETACTIVE {guid}", TimeSpan.FromSeconds(10), ct)
-                .ConfigureAwait(false);
+        var normalizedGuid = parsedGuid.ToString("D");
 
-            if (!retry.Succeeded)
+        // Langkah A: Aktifkan langsung jika skema sudah terdaftar di sistem
+        var res = await _processRunner
+            .RunAsync("powercfg.exe", $"/SETACTIVE {normalizedGuid}", TimeSpan.FromSeconds(10), ct)
+            .ConfigureAwait(false);
+        if (res.Succeeded)
+        {
+            return;
+        }
+
+        // Langkah B: Jika skema tersembunyi (Modern Standby), duplikasi dengan destination GUID yang sama
+        var dupExact = await _processRunner
+            .RunAsync("powercfg.exe", $"/DUPLICATESCHEME {normalizedGuid} {normalizedGuid}", TimeSpan.FromSeconds(10), ct)
+            .ConfigureAwait(false);
+        if (dupExact.Succeeded)
+        {
+            var retryExact = await _processRunner
+                .RunAsync("powercfg.exe", $"/SETACTIVE {normalizedGuid}", TimeSpan.FromSeconds(10), ct)
+                .ConfigureAwait(false);
+            if (retryExact.Succeeded)
             {
-                var err = string.IsNullOrWhiteSpace(retry.StandardError) ? retry.StandardOutput : retry.StandardError;
-                throw new InvalidOperationException($"powercfg failed to activate scheme '{guid}': {err}");
+                return;
             }
         }
+
+        // Langkah C: Duplikasi standar yang menghasilkan GUID baru di stdout, lalu aktifkan GUID hasil duplikasi tersebut
+        var dupNew = await _processRunner
+            .RunAsync("powercfg.exe", $"/DUPLICATESCHEME {normalizedGuid}", TimeSpan.FromSeconds(10), ct)
+            .ConfigureAwait(false);
+        if (dupNew.Succeeded)
+        {
+            var generatedMatch = GuidRegex().Match(dupNew.StandardOutput);
+            if (generatedMatch.Success)
+            {
+                var targetGuid = generatedMatch.Value.ToLowerInvariant();
+                var retryGenerated = await _processRunner
+                    .RunAsync("powercfg.exe", $"/SETACTIVE {targetGuid}", TimeSpan.FromSeconds(10), ct)
+                    .ConfigureAwait(false);
+                if (retryGenerated.Succeeded)
+                {
+                    return;
+                }
+
+                var genErr = PowerShellHelper.CleanConsoleOutput(
+                    string.IsNullOrWhiteSpace(retryGenerated.StandardError)
+                        ? retryGenerated.StandardOutput
+                        : retryGenerated.StandardError);
+                throw new InvalidOperationException($"powercfg failed to activate duplicated scheme '{targetGuid}': {genErr}");
+            }
+        }
+
+        var err = PowerShellHelper.CleanConsoleOutput(
+            string.IsNullOrWhiteSpace(dupNew.StandardError) ? dupNew.StandardOutput : dupNew.StandardError);
+        if (string.IsNullOrWhiteSpace(err))
+        {
+            err = PowerShellHelper.CleanConsoleOutput(
+                string.IsNullOrWhiteSpace(res.StandardError) ? res.StandardOutput : res.StandardError);
+        }
+
+        throw new InvalidOperationException($"powercfg failed to activate scheme '{normalizedGuid}': {err}");
     }
 
     private async Task<TweakScanResult> ScanTweakInternalAsync(
         TweakDefinition tweak,
         string activePowerGuid,
+        Dictionary<string, ScheduledTaskStateSnapshot>? taskCache,
         CancellationToken ct)
     {
         var matched = 0;
+        var applicable = 0;
         var total = tweak.Operations.Count;
 
         foreach (var op in tweak.Operations)
         {
-            var isApplied = await IsOperationAppliedAsync(op, activePowerGuid, ct).ConfigureAwait(false);
-            if (isApplied)
+            var (isApplicable, isApplied) = await EvaluateOperationAsync(op, activePowerGuid, taskCache, ct).ConfigureAwait(false);
+            if (isApplicable)
             {
-                matched++;
+                applicable++;
+                if (isApplied)
+                {
+                    matched++;
+                }
             }
         }
 
-        var status = matched == 0
-            ? TweakStatus.Default
-            : matched == total
-                ? TweakStatus.Applied
-                : TweakStatus.Partial;
+        var status = applicable == 0
+            ? TweakStatus.NotApplicable
+            : matched == 0
+                ? TweakStatus.Default
+                : matched == applicable
+                    ? TweakStatus.Applied
+                    : TweakStatus.Partial;
 
         var detail = status switch
         {
-            TweakStatus.Applied => $"All {total}/{total} operations applied",
-            TweakStatus.Partial => $"{matched}/{total} operations applied",
+            TweakStatus.NotApplicable => "Not applicable (not installed)",
+            TweakStatus.Applied => $"All {applicable}/{applicable} operations applied",
+            TweakStatus.Partial => $"{matched}/{applicable} applicable operations applied",
             _ => "System default"
         };
 
@@ -505,9 +572,10 @@ public sealed partial class TweakEngine
         };
     }
 
-    private async Task<bool> IsOperationAppliedAsync(
+    private async Task<(bool IsApplicable, bool IsApplied)> EvaluateOperationAsync(
         TweakOperation op,
         string activePowerGuid,
+        Dictionary<string, ScheduledTaskStateSnapshot>? taskCache,
         CancellationToken ct)
     {
         switch (op.Kind)
@@ -515,33 +583,39 @@ public sealed partial class TweakEngine
             case TweakOperationKind.Registry:
             {
                 var read = _registry.ReadValue(op.Hive, op.SubKeyPath, op.ValueName);
-                return read.Existed && string.Equals(read.Value, op.ApplyValue, StringComparison.OrdinalIgnoreCase);
+                var applied = read.Existed && string.Equals(read.Value, op.ApplyValue, StringComparison.OrdinalIgnoreCase);
+                return (true, applied);
             }
             case TweakOperationKind.Service:
             {
                 var svc = _services.GetServiceState(op.ServiceName);
-                if (!svc.Exists)
-                {
-                    return true;
-                }
-
-                return svc.StartupMode == op.ApplyStartupMode;
+                return svc.Exists ? (true, svc.StartupMode == op.ApplyStartupMode) : (false, false);
             }
             case TweakOperationKind.ScheduledTask:
             {
-                var task = await _tasks.GetTaskStateAsync(op.TaskPath, ct).ConfigureAwait(false);
-                if (!task.Exists)
+                ScheduledTaskStateSnapshot task;
+                if (taskCache is not null && taskCache.TryGetValue(op.TaskPath, out var cached))
                 {
-                    return true;
+                    task = cached;
                 }
-
-                return task.IsEnabled == op.ApplyTaskEnabled;
+                else
+                {
+                    task = await _tasks.GetTaskStateAsync(op.TaskPath, ct).ConfigureAwait(false);
+                    if (taskCache is not null)
+                    {
+                        taskCache[op.TaskPath] = task;
+                    }
+                }
+                return task.Exists ? (true, task.IsEnabled == op.ApplyTaskEnabled) : (false, false);
             }
             case TweakOperationKind.PowerPlan:
-                return !string.IsNullOrWhiteSpace(activePowerGuid)
-                       && string.Equals(activePowerGuid, op.PowerSchemeGuid, StringComparison.OrdinalIgnoreCase);
+            {
+                var applied = !string.IsNullOrWhiteSpace(activePowerGuid)
+                              && string.Equals(activePowerGuid, op.PowerSchemeGuid, StringComparison.OrdinalIgnoreCase);
+                return (true, applied);
+            }
             default:
-                return false;
+                return (false, false);
         }
     }
 
@@ -564,10 +638,21 @@ public sealed partial class TweakEngine
                 currentText = read.Existed ? (read.Value ?? string.Empty) : "<Not Set>";
                 if (isRevert)
                 {
-                    plannedText = op.DeleteValueOnRevert ? "<Delete Value>" : (op.DefaultValue ?? "<Delete Value>");
-                    willChange = op.DeleteValueOnRevert
-                        ? read.Existed
-                        : !string.Equals(read.Value, op.DefaultValue, StringComparison.OrdinalIgnoreCase);
+                    if (!string.IsNullOrWhiteSpace(op.DeleteSubKeyTreeOnRevert))
+                    {
+                        plannedText = "<Delete Key Tree>";
+                        willChange = read.Existed;
+                    }
+                    else if (op.DeleteValueOnRevert || op.DefaultValue is null)
+                    {
+                        plannedText = "<Delete Value>";
+                        willChange = read.Existed;
+                    }
+                    else
+                    {
+                        plannedText = op.DefaultValue;
+                        willChange = !read.Existed || !string.Equals(read.Value, op.DefaultValue, StringComparison.OrdinalIgnoreCase);
+                    }
                 }
                 else
                 {
@@ -629,7 +714,11 @@ public sealed partial class TweakEngine
             case TweakOperationKind.Registry:
                 if (isRevert)
                 {
-                    if (op.DeleteValueOnRevert || op.DefaultValue is null)
+                    if (!string.IsNullOrWhiteSpace(op.DeleteSubKeyTreeOnRevert))
+                    {
+                        _registry.DeleteSubKeyTree(op.Hive, op.DeleteSubKeyTreeOnRevert);
+                    }
+                    else if (op.DeleteValueOnRevert || op.DefaultValue is null)
                     {
                         _registry.DeleteValue(op.Hive, op.SubKeyPath, op.ValueName);
                     }

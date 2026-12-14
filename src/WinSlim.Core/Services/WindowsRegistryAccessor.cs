@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.Versioning;
+using System.Text.Json;
 using Microsoft.Win32;
 using WinSlim.Core.Models;
 using WinSlim.Core.Services.Abstractions;
@@ -25,8 +26,17 @@ public sealed class WindowsRegistryAccessor : IRegistryAccessor
             return new RegistryValueReadResult(false, RegistryDataKind.DWord, null);
         }
 
-        var kind = MapFromRegistryKind(key.GetValueKind(valueName));
-        var strValue = Convert.ToString(raw, CultureInfo.InvariantCulture);
+        var regKind = key.GetValueKind(valueName);
+        var kind = MapFromRegistryKind(regKind);
+        var strValue = raw switch
+        {
+            int i => unchecked((uint)i).ToString(CultureInfo.InvariantCulture),
+            long l => unchecked((ulong)l).ToString(CultureInfo.InvariantCulture),
+            byte[] bytes => Convert.ToHexString(bytes),
+            string[] lines => JsonSerializer.Serialize(lines),
+            _ => Convert.ToString(raw, CultureInfo.InvariantCulture)
+        };
+
         return new RegistryValueReadResult(true, kind, strValue);
     }
 
@@ -43,8 +53,12 @@ public sealed class WindowsRegistryAccessor : IRegistryAccessor
 
         object typedValue = kind switch
         {
-            RegistryDataKind.DWord => unchecked((int)uint.Parse(value, CultureInfo.InvariantCulture)),
-            RegistryDataKind.QWord => unchecked((long)ulong.Parse(value, CultureInfo.InvariantCulture)),
+            RegistryDataKind.DWord => ParseDWord(value),
+            RegistryDataKind.QWord => ParseQWord(value),
+            RegistryDataKind.Binary => string.IsNullOrWhiteSpace(value) ? Array.Empty<byte>() : Convert.FromHexString(value),
+            RegistryDataKind.MultiString => string.IsNullOrWhiteSpace(value)
+                ? Array.Empty<string>()
+                : JsonSerializer.Deserialize<string[]>(value) ?? [],
             RegistryDataKind.String => value,
             RegistryDataKind.ExpandString => value,
             _ => value
@@ -62,16 +76,43 @@ public sealed class WindowsRegistryAccessor : IRegistryAccessor
             return;
         }
 
-        if (key.GetValue(valueName) is not null)
-        {
-            key.DeleteValue(valueName, throwOnMissingValue: false);
-        }
+        key.DeleteValue(valueName, throwOnMissingValue: false);
     }
 
     public void DeleteSubKeyTree(RegistryRootHive hive, string subKeyPath)
     {
         using var root = OpenBaseKey(hive);
         root.DeleteSubKeyTree(subKeyPath, throwOnMissingSubKey: false);
+    }
+
+    internal static int ParseDWord(string value)
+    {
+        if (uint.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var unsignedVal))
+        {
+            return unchecked((int)unsignedVal);
+        }
+
+        if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var signedVal))
+        {
+            return signedVal;
+        }
+
+        throw new FormatException($"Invalid REG_DWORD value: '{value}'.");
+    }
+
+    internal static long ParseQWord(string value)
+    {
+        if (ulong.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var unsignedVal))
+        {
+            return unchecked((long)unsignedVal);
+        }
+
+        if (long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var signedVal))
+        {
+            return signedVal;
+        }
+
+        throw new FormatException($"Invalid REG_QWORD value: '{value}'.");
     }
 
     private static RegistryKey OpenBaseKey(RegistryRootHive hive) => hive switch
@@ -87,6 +128,8 @@ public sealed class WindowsRegistryAccessor : IRegistryAccessor
         RegistryDataKind.QWord => RegistryValueKind.QWord,
         RegistryDataKind.String => RegistryValueKind.String,
         RegistryDataKind.ExpandString => RegistryValueKind.ExpandString,
+        RegistryDataKind.Binary => RegistryValueKind.Binary,
+        RegistryDataKind.MultiString => RegistryValueKind.MultiString,
         _ => RegistryValueKind.String
     };
 
@@ -95,6 +138,8 @@ public sealed class WindowsRegistryAccessor : IRegistryAccessor
         RegistryValueKind.DWord => RegistryDataKind.DWord,
         RegistryValueKind.QWord => RegistryDataKind.QWord,
         RegistryValueKind.ExpandString => RegistryDataKind.ExpandString,
+        RegistryValueKind.Binary => RegistryDataKind.Binary,
+        RegistryValueKind.MultiString => RegistryDataKind.MultiString,
         _ => RegistryDataKind.String
     };
 }
