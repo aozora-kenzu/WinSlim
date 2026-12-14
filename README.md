@@ -182,10 +182,12 @@ WinSlim/
 
 ## Support & Links
 
-- **Developer:** Aozora Kenzu (`AKZ Team`) — `aozora@botsec.dev`
-- **Website:** https://botsec.dev
-- **Telegram:** https://t.me/AozoraKZ
-- **Repository:** https://github.com/aozora-kenzu/WinSlim
+- **Developer:** Aozora Kenzu
+- **Organization:** AKZ Team
+- **Email:** [aozora@botsec.dev](mailto:aozora@botsec.dev)
+- **Website:** [https://botsec.dev](https://botsec.dev)
+- **Telegram:** [@AozoraKZ](https://t.me/AozoraKZ)
+- **Repository:** [aozora-kenzu/WinSlim](https://github.com/aozora-kenzu/WinSlim)
 
 ---
 
