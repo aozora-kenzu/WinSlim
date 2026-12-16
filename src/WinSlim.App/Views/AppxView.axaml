@@ -2,7 +2,9 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ctrl="using:WinSlim.App.Controls"
              xmlns:conv="using:WinSlim.App.Converters"
+             xmlns:vm="using:WinSlim.App.ViewModels"
              x:Class="WinSlim.App.Views.AppxView"
+             x:DataType="vm:MainWindowViewModel"
              x:Name="RootAppx">
 
   <Grid RowDefinitions="Auto,Auto,*" Margin="18,14,18,14" RowSpacing="10">
@@ -52,8 +54,13 @@
     <!-- Daftar Paket -->
     <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
       <ItemsControl ItemsSource="{Binding FilteredAppx}" Margin="0,0,8,0">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <VirtualizingStackPanel />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
-          <DataTemplate>
+          <DataTemplate x:DataType="vm:AppxRowViewModel">
             <Border Classes="row-card" Margin="0,0,0,6">
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                 <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" IsEnabled="{Binding CanSelect}" VerticalAlignment="Center" />
@@ -83,7 +90,7 @@
                   <TextBlock Text="{Binding Version, StringFormat=v{0}}" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" />
                   <Button Classes="btn" Height="26" Padding="8,0"
                           IsVisible="{Binding HasWingetId}"
-                          Command="{Binding #RootAppx.DataContext.ReinstallAppxViaWingetCommand}"
+                          Command="{Binding #RootAppx.((vm:MainWindowViewModel)DataContext).ReinstallAppxViaWingetCommand}"
                           CommandParameter="{Binding}"
                           ToolTip.Tip="Reinstall from Microsoft Store via winget">
                     <StackPanel Orientation="Horizontal" Spacing="4">

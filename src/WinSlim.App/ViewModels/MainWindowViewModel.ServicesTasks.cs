@@ -84,34 +84,24 @@ public sealed partial class MainWindowViewModel
     {
         if (row is null || !row.IsInstalled || IsBusy) return;
 
-        var succeeded = false;
-        try
+        if (row.Risk == RiskLevel.Advanced)
         {
-            SetBusy(true, $"Disabling service {row.ServiceName}...");
-            await Task.Run(() =>
+            if (!AllowAdvancedTweaks)
             {
-                _serviceAccessor.SetStartupMode(row.ServiceName, ServiceStartupMode.Disabled);
-                try { _serviceAccessor.StopService(row.ServiceName, TimeSpan.FromSeconds(8)); } catch { }
-            });
-            succeeded = true;
-            _log.Success("Services", $"Disabled service '{row.ServiceName}'.");
-            ShowToast("Service Updated", $"{row.ServiceName} set to Disabled.", LogLevel.Success);
-        }
-        catch (Exception ex)
-        {
-            _log.Error("Services", $"Failed to disable '{row.ServiceName}': {ex.Message}");
-            ShowToast("Service Error", ex.Message, LogLevel.Error);
-        }
-        finally
-        {
-            SetBusy(false, string.Empty);
+                ShowToast("Advanced Locked", "Enable 'Allow Advanced Tweaks' in Settings before disabling Advanced services.", LogLevel.Warning);
+                return;
+            }
+
+            OpenConfirmModal(
+                $"Disable Advanced Service: {row.DisplayName}",
+                $"Disabling '{row.ServiceName}' ({row.DisplayName}) is an Advanced action. {row.Description} Continue?",
+                "Disable Service",
+                isDanger: true,
+                () => ExecuteServiceStartupChangeAsync(row, ServiceStartupMode.Disabled));
+            return;
         }
 
-        await ScanServicesAndTasksAsync();
-        if (succeeded)
-        {
-            ScheduleSilentTweakRefresh();
-        }
+        await ExecuteServiceStartupChangeAsync(row, ServiceStartupMode.Disabled);
     }
 
     [RelayCommand]
@@ -119,18 +109,38 @@ public sealed partial class MainWindowViewModel
     {
         if (row is null || !row.IsInstalled || IsBusy) return;
 
+        await ExecuteServiceStartupChangeAsync(row, ServiceStartupMode.Manual);
+    }
+
+    private async Task ExecuteServiceStartupChangeAsync(ServiceRowViewModel row, ServiceStartupMode targetMode)
+    {
         var succeeded = false;
+        var autoBackup = AutoBackupBeforeApply;
+        var busyText = targetMode == ServiceStartupMode.Disabled
+            ? $"Disabling service {row.ServiceName}..."
+            : $"Setting service {row.ServiceName} to {targetMode}...";
+
         try
         {
-            SetBusy(true, $"Setting service {row.ServiceName} to Manual...");
-            await Task.Run(() => _serviceAccessor.SetStartupMode(row.ServiceName, ServiceStartupMode.Manual));
+            SetBusy(true, busyText);
+            await Task.Run(() => _engine.SetServiceStartupWithBackupAsync(
+                row.ServiceName,
+                targetMode,
+                stopIfDisabled: true,
+                createAutoBackup: autoBackup));
+
+            if (autoBackup)
+            {
+                RefreshSnapshotsList();
+            }
+
             succeeded = true;
-            _log.Success("Services", $"Set service '{row.ServiceName}' to Manual.");
-            ShowToast("Service Updated", $"{row.ServiceName} set to Manual.", LogLevel.Success);
+            _log.Success("Services", $"Set service '{row.ServiceName}' to {targetMode}.");
+            ShowToast("Service Updated", $"{row.ServiceName} set to {targetMode}.", LogLevel.Success);
         }
         catch (Exception ex)
         {
-            _log.Error("Services", $"Failed to set '{row.ServiceName}' to Manual: {ex.Message}");
+            _log.Error("Services", $"Failed to update '{row.ServiceName}' to {targetMode}: {ex.Message}");
             ShowToast("Service Error", ex.Message, LogLevel.Error);
         }
         finally
@@ -151,11 +161,44 @@ public sealed partial class MainWindowViewModel
         if (row is null || !row.Exists || IsBusy) return;
 
         var targetEnabled = !row.IsEnabled;
+        if (!targetEnabled && row.Risk == RiskLevel.Advanced)
+        {
+            if (!AllowAdvancedTweaks)
+            {
+                ShowToast("Advanced Locked", "Enable 'Allow Advanced Tweaks' in Settings before disabling Advanced scheduled tasks.", LogLevel.Warning);
+                return;
+            }
+
+            OpenConfirmModal(
+                $"Disable Advanced Task: {row.TaskName}",
+                $"Disabling scheduled task '{row.TaskName}' is an Advanced action. {row.Description} Continue?",
+                "Disable Task",
+                isDanger: true,
+                () => ExecuteScheduledTaskToggleAsync(row, targetEnabled: false));
+            return;
+        }
+
+        await ExecuteScheduledTaskToggleAsync(row, targetEnabled);
+    }
+
+    private async Task ExecuteScheduledTaskToggleAsync(TaskRowViewModel row, bool targetEnabled)
+    {
         var succeeded = false;
+        var autoBackup = AutoBackupBeforeApply;
         try
         {
             SetBusy(true, $"{(targetEnabled ? "Enabling" : "Disabling")} task {row.TaskName}...");
-            await Task.Run(() => _taskAccessor.SetTaskEnabledAsync(row.TaskPath, targetEnabled));
+            await Task.Run(() => _engine.SetScheduledTaskEnabledWithBackupAsync(
+                row.TaskPath,
+                row.TaskName,
+                targetEnabled,
+                createAutoBackup: autoBackup));
+
+            if (autoBackup)
+            {
+                RefreshSnapshotsList();
+            }
+
             succeeded = true;
             _log.Success("Tasks", $"Task '{row.TaskName}' set to {(targetEnabled ? "Enabled" : "Disabled")}.");
             ShowToast("Scheduled Task Updated", $"{row.TaskName} is now {(targetEnabled ? "Enabled" : "Disabled")}.", LogLevel.Success);

@@ -1,7 +1,9 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ctrl="using:WinSlim.App.Controls"
-             x:Class="WinSlim.App.Views.SettingsView">
+             xmlns:vm="using:WinSlim.App.ViewModels"
+             x:Class="WinSlim.App.Views.SettingsView"
+             x:DataType="vm:MainWindowViewModel">
 
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
     <StackPanel Spacing="14" Margin="18,16,18,20" MaxWidth="1040" HorizontalAlignment="Stretch">

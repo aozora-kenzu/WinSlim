@@ -2,7 +2,10 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ctrl="using:WinSlim.App.Controls"
              xmlns:conv="using:WinSlim.App.Converters"
+             xmlns:models="using:WinSlim.Core.Models"
+             xmlns:vm="using:WinSlim.App.ViewModels"
              x:Class="WinSlim.App.Views.ModalOverlaysView"
+             x:DataType="vm:MainWindowViewModel"
              x:Name="RootModals">
 
   <Grid>
@@ -50,8 +53,13 @@
 
           <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <ItemsControl ItemsSource="{Binding ActiveDryRunPreview.Changes}" Margin="0,0,8,0">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <VirtualizingStackPanel />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
-                <DataTemplate>
+                <DataTemplate x:DataType="models:DryRunChangeItem">
                   <Border Background="{StaticResource BgDarkerBrush}" BorderBrush="{StaticResource BorderSubtleBrush}"
                           BorderThickness="1" CornerRadius="4" Padding="10,7" Margin="0,0,0,5">
                     <StackPanel Spacing="2">
@@ -202,7 +210,7 @@
                   Margin="0,0,16,36"
                   ZIndex="150">
       <ItemsControl.ItemTemplate>
-        <DataTemplate>
+        <DataTemplate x:DataType="vm:ToastNotificationItem">
           <Border Width="340" Margin="0,6,0,0" Padding="12,10" CornerRadius="6"
                   Background="{StaticResource BgPanelBrush}"
                   BorderBrush="{Binding Severity, Converter={x:Static conv:StatusConverters.LogLevelToBrush}}"
@@ -214,7 +222,7 @@
                 <TextBlock Text="{Binding Message}" FontSize="11" Foreground="{StaticResource TextPrimaryBrush}" TextWrapping="Wrap" />
               </StackPanel>
               <Button Grid.Column="1" Classes="link-clean" VerticalAlignment="Top"
-                      Command="{Binding #RootModals.DataContext.DismissToastCommand}" CommandParameter="{Binding}">
+                      Command="{Binding #RootModals.((vm:MainWindowViewModel)DataContext).DismissToastCommand}" CommandParameter="{Binding}">
                 <ctrl:HugeIcon IconName="x" Width="12" Height="12" Foreground="{StaticResource TextMutedBrush}" />
               </Button>
             </Grid>

@@ -13,6 +13,8 @@ public sealed class TweakEngineTests
         public string ActiveScheme { get; private set; } = "381b4222-f694-41f0-9685-ff5bb260df2e";
         public bool FailExactDuplicate { get; init; }
         public string GeneratedSchemeGuid { get; init; } = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        public string ActiveSchemeLabel { get; set; } = "High performance";
+        public int DuplicateInvocations { get; private set; }
         private bool _targetRegistered;
 
         public Task<ProcessExecutionResult> RunAsync(
@@ -23,13 +25,14 @@ public sealed class TweakEngineTests
         {
             if (arguments.Contains("/GETACTIVESCHEME", StringComparison.OrdinalIgnoreCase))
             {
-                return Task.FromResult(new ProcessExecutionResult(0, $"Power Scheme GUID: {ActiveScheme}", string.Empty, false));
+                return Task.FromResult(new ProcessExecutionResult(0, $"Power Scheme GUID: {ActiveScheme}  ({ActiveSchemeLabel})", string.Empty, false));
             }
 
             if (arguments.StartsWith("/SETACTIVE ", StringComparison.OrdinalIgnoreCase))
             {
                 var requested = arguments["/SETACTIVE ".Length..].Trim();
-                if (_targetRegistered || string.Equals(requested, "381b4222-f694-41f0-9685-ff5bb260df2e", StringComparison.OrdinalIgnoreCase))
+                if ((_targetRegistered && (!FailExactDuplicate || string.Equals(requested, GeneratedSchemeGuid, StringComparison.OrdinalIgnoreCase)))
+                    || string.Equals(requested, "381b4222-f694-41f0-9685-ff5bb260df2e", StringComparison.OrdinalIgnoreCase))
                 {
                     ActiveScheme = requested;
                     return Task.FromResult(new ProcessExecutionResult(0, string.Empty, string.Empty, false));
@@ -40,6 +43,7 @@ public sealed class TweakEngineTests
 
             if (arguments.StartsWith("/DUPLICATESCHEME ", StringComparison.OrdinalIgnoreCase))
             {
+                DuplicateInvocations++;
                 var parts = arguments["/DUPLICATESCHEME ".Length..].Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 if (parts.Length == 2)
                 {
@@ -53,7 +57,7 @@ public sealed class TweakEngineTests
                 }
 
                 _targetRegistered = true;
-                return Task.FromResult(new ProcessExecutionResult(0, $"Power Scheme GUID: {GeneratedSchemeGuid}  (High performance)", string.Empty, false));
+                return Task.FromResult(new ProcessExecutionResult(0, $"Power Scheme GUID: {GeneratedSchemeGuid}  ({ActiveSchemeLabel})", string.Empty, false));
             }
 
             return Task.FromResult(new ProcessExecutionResult(0, string.Empty, string.Empty, false));
@@ -267,10 +271,65 @@ public sealed class TweakEngineTests
         var engine = new TweakEngine(new InMemoryRegistryAccessor(), new InMemoryServiceAccessor(), new InMemoryScheduledTaskAccessor(), runner, storage, log);
 
         var powerTweak = TweakCatalog.GetById("perf-high-performance-plan")!;
+        runner.ActiveSchemeLabel = "Kinerja tinggi"; // Pastikan tetap akurat pada OS Windows non-Inggris
         var res = await engine.ApplyTweaksAsync([powerTweak], createAutoBackup: false);
 
         Assert.True(res.Succeeded);
         Assert.Equal(expectedActive, runner.ActiveScheme);
+        Assert.Equal(TweakStatus.Applied, (await engine.ScanTweakAsync(powerTweak)).Status);
+
+        var dryRunAfterApply = await engine.BuildDryRunPreviewAsync([powerTweak]);
+        Assert.Equal(0, dryRunAfterApply.PendingChangesCount);
+
+        if (failExactDuplicate)
+        {
+            var dupCountAfterFirstApply = runner.DuplicateInvocations;
+            // Instance baru harus memuat alias GUID dari settings.json dan menggunakan ulang tanpa menduplikasi lagi
+            var reloadedEngine = new TweakEngine(new InMemoryRegistryAccessor(), new InMemoryServiceAccessor(), new InMemoryScheduledTaskAccessor(), runner, storage, log);
+            Assert.Equal(TweakStatus.Applied, (await reloadedEngine.ScanTweakAsync(powerTweak)).Status);
+
+            await reloadedEngine.RevertTweaksAsync([powerTweak]);
+            Assert.Equal("381b4222-f694-41f0-9685-ff5bb260df2e", runner.ActiveScheme);
+
+            var reapplyRes = await reloadedEngine.ApplyTweaksAsync([powerTweak], createAutoBackup: false);
+            Assert.True(reapplyRes.Succeeded);
+            Assert.Equal(expectedActive, runner.ActiveScheme);
+            Assert.Equal(dupCountAfterFirstApply, runner.DuplicateInvocations);
+        }
+    }
+
+    [Fact]
+    public async Task DirectServiceAndTaskChanges_ShouldCaptureSnapshotsAndRestoreDeterministically()
+    {
+        using var temp = new TempDirectoryScope();
+        var paths = new PortablePaths(temp.Path);
+        var storage = new PortableStorageService(paths);
+        var log = new LogService(paths);
+        var svc = new InMemoryServiceAccessor();
+        var tasks = new InMemoryScheduledTaskAccessor();
+        svc.Seed("DiagTrack", ServiceStartupMode.Automatic, isRunning: true);
+        tasks.Seed(@"\Microsoft\Windows\Customer Experience Improvement Program\Consolidator", enabled: true);
+
+        var engine = new TweakEngine(new InMemoryRegistryAccessor(), svc, tasks, new FakeProcessRunner(), storage, log);
+
+        var svcSnapId = await engine.SetServiceStartupWithBackupAsync("DiagTrack", ServiceStartupMode.Disabled, stopIfDisabled: true, createAutoBackup: true);
+        Assert.NotNull(svcSnapId);
+        Assert.Equal(ServiceStartupMode.Disabled, svc.GetServiceState("DiagTrack").StartupMode);
+        Assert.False(svc.GetServiceState("DiagTrack").IsRunning);
+
+        var taskPath = @"\Microsoft\Windows\Customer Experience Improvement Program\Consolidator";
+        var taskSnapId = await engine.SetScheduledTaskEnabledWithBackupAsync(taskPath, "CEIP Consolidator", enabled: false, createAutoBackup: true);
+        Assert.NotNull(taskSnapId);
+        Assert.False((await tasks.GetTaskStateAsync(taskPath)).IsEnabled);
+
+        var restoreSvc = await engine.RestoreSnapshotAsync(storage.LoadSnapshot(svcSnapId!)!);
+        Assert.True(restoreSvc.Succeeded);
+        Assert.Equal(ServiceStartupMode.Automatic, svc.GetServiceState("DiagTrack").StartupMode);
+        Assert.True(svc.GetServiceState("DiagTrack").IsRunning);
+
+        var restoreTask = await engine.RestoreSnapshotAsync(storage.LoadSnapshot(taskSnapId!)!);
+        Assert.True(restoreTask.Succeeded);
+        Assert.True((await tasks.GetTaskStateAsync(taskPath)).IsEnabled);
     }
 
     [Fact]

@@ -2,7 +2,9 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ctrl="using:WinSlim.App.Controls"
              xmlns:conv="using:WinSlim.App.Converters"
+             xmlns:vm="using:WinSlim.App.ViewModels"
              x:Class="WinSlim.App.Views.OverviewView"
+             x:DataType="vm:MainWindowViewModel"
              x:Name="RootOverview">
 
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
@@ -148,7 +150,7 @@
             </ItemsPanelTemplate>
           </ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate>
-            <DataTemplate>
+            <DataTemplate x:DataType="vm:PresetCardViewModel">
               <Border Classes="card" Margin="6">
                 <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10">
                   <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="8">
@@ -177,9 +179,9 @@
                              FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" LineHeight="17" />
 
                   <Button Grid.Row="2" Classes="btn-primary" HorizontalAlignment="Stretch"
-                          Command="{Binding #RootOverview.DataContext.PreviewPresetCommand}"
+                          Command="{Binding #RootOverview.((vm:MainWindowViewModel)DataContext).PreviewPresetCommand}"
                           CommandParameter="{Binding}"
-                          IsEnabled="{Binding #RootOverview.DataContext.IsBusy, Converter={x:Static BoolConverters.Not}}">
+                          IsEnabled="{Binding #RootOverview.((vm:MainWindowViewModel)DataContext).IsBusy, Converter={x:Static BoolConverters.Not}}">
                     <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                       <ctrl:HugeIcon IconName="bolt" Width="13" Height="13" Foreground="{StaticResource TextPrimaryBrush}" />
                       <TextBlock Text="Apply Preset (Preview)" VerticalAlignment="Center" />

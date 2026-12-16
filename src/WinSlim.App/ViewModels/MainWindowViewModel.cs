@@ -40,7 +40,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private bool _isLoadingSettings;
     private int _maxBackupRetention = 30;
     private int _maxLogRetentionDays = 14;
-    private bool _confirmBeforeApply = true;
     private CancellationTokenSource? _silentRefreshCts;
 
     // ==================== NAVIGASI & STATE GLOBAL ====================
@@ -827,7 +826,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             AutoBackupBeforeApply = s.AutoBackupBeforeApply;
             AutoCreateRestorePoint = s.AutoCreateRestorePoint;
             AllowAdvancedTweaks = s.AllowAdvancedTweaks;
-            _confirmBeforeApply = s.ConfirmBeforeApply;
             AutoScanOnStartup = s.AutoScanOnStartup;
             IsLogsExpanded = s.ShowLogsPanelOnStartup;
             LogsPanelHeight = s.LogsPanelHeight is >= 100 and <= 900 ? s.LogsPanelHeight : 180;
@@ -851,20 +849,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        _storage.SaveSettings(new AppSettings
-        {
-            AutoBackupBeforeApply = AutoBackupBeforeApply,
-            AutoCreateRestorePoint = AutoCreateRestorePoint,
-            AllowAdvancedTweaks = AllowAdvancedTweaks,
-            ConfirmBeforeApply = _confirmBeforeApply,
-            AutoScanOnStartup = AutoScanOnStartup,
-            ShowLogsPanelOnStartup = IsLogsExpanded,
-            LogsPanelHeight = Math.Round(LogsPanelHeight),
-            IsSidebarCollapsed = IsSidebarCollapsed,
-            MaxBackupRetention = _maxBackupRetention,
-            MaxLogRetentionDays = _maxLogRetentionDays,
-            LastActiveTab = ActiveTab
-        });
+        var settings = _storage.LoadSettings();
+        settings.AutoBackupBeforeApply = AutoBackupBeforeApply;
+        settings.AutoCreateRestorePoint = AutoCreateRestorePoint;
+        settings.AllowAdvancedTweaks = AllowAdvancedTweaks;
+        settings.AutoScanOnStartup = AutoScanOnStartup;
+        settings.ShowLogsPanelOnStartup = IsLogsExpanded;
+        settings.LogsPanelHeight = Math.Round(LogsPanelHeight);
+        settings.IsSidebarCollapsed = IsSidebarCollapsed;
+        settings.MaxBackupRetention = _maxBackupRetention;
+        settings.MaxLogRetentionDays = _maxLogRetentionDays;
+        settings.LastActiveTab = ActiveTab;
+        _storage.SaveSettings(settings);
     }
 
     private void SetBusy(bool busy, string message)

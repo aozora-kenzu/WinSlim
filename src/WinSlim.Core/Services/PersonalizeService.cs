@@ -347,6 +347,14 @@ public sealed class PersonalizeService
                     ValueName = "{2cc5ca98-6485-489a-920e-b3e88a6ccce3}",
                     EnabledValue = "1",
                     DeleteValueWhenDisabled = true
+                },
+                new()
+                {
+                    Hive = RegistryRootHive.LocalMachine,
+                    SubKeyPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel",
+                    ValueName = "{2cc5ca98-6485-489a-920e-b3e88a6ccce3}",
+                    EnabledValue = "1",
+                    DeleteValueWhenDisabled = true
                 }
             ]
         },

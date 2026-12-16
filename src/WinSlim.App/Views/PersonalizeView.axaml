@@ -1,10 +1,12 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ctrl="using:WinSlim.App.Controls"
-             x:Class="WinSlim.App.Views.PersonalizeView">
+             xmlns:vm="using:WinSlim.App.ViewModels"
+             x:Class="WinSlim.App.Views.PersonalizeView"
+             x:DataType="vm:MainWindowViewModel">
 
   <UserControl.Resources>
-    <DataTemplate x:Key="PersonalizeRowTemplate">
+    <DataTemplate x:Key="PersonalizeRowTemplate" x:DataType="vm:PersonalizeItemViewModel">
       <Border Background="{StaticResource BgDarkerBrush}"
               BorderBrush="{StaticResource BorderSubtleBrush}"
               BorderThickness="1"

@@ -7,12 +7,17 @@ namespace WinSlim.Core.Services;
 // Mesin utama pemindaian, dry-run preview, eksekusi tweak, dan rollback deterministik
 public sealed partial class TweakEngine
 {
+    private const string HighPerformanceSchemeGuid = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
+    private readonly record struct ActivePowerSchemeInfo(string Guid, string RawOutput);
+
     private readonly IRegistryAccessor _registry;
     private readonly IServiceAccessor _services;
     private readonly IScheduledTaskAccessor _tasks;
     private readonly IProcessRunner _processRunner;
     private readonly PortableStorageService _storage;
     private readonly LogService _log;
+    private readonly object _aliasSync = new();
+    private readonly Dictionary<string, string> _powerSchemeAliases = new(StringComparer.OrdinalIgnoreCase);
 
     public TweakEngine(
         IRegistryAccessor registry,
@@ -28,11 +33,12 @@ public sealed partial class TweakEngine
         _processRunner = processRunner;
         _storage = storage;
         _log = log;
+        LoadSavedPowerSchemeAliases();
     }
 
     public async Task<IReadOnlyList<TweakScanResult>> ScanAllAsync(CancellationToken ct = default)
     {
-        var activePowerGuid = await GetActivePowerSchemeGuidAsync(ct).ConfigureAwait(false);
+        var activePower = await GetActivePowerSchemeInfoAsync(ct).ConfigureAwait(false);
         var taskCache = new Dictionary<string, ScheduledTaskStateSnapshot>(StringComparer.OrdinalIgnoreCase);
         var tweaks = TweakCatalog.GetAll();
         var results = new List<TweakScanResult>(tweaks.Count);
@@ -40,7 +46,7 @@ public sealed partial class TweakEngine
         foreach (var tweak in tweaks)
         {
             ct.ThrowIfCancellationRequested();
-            results.Add(await ScanTweakInternalAsync(tweak, activePowerGuid, taskCache, ct).ConfigureAwait(false));
+            results.Add(await ScanTweakInternalAsync(tweak, activePower, taskCache, ct).ConfigureAwait(false));
         }
 
         return results;
@@ -49,11 +55,11 @@ public sealed partial class TweakEngine
     public async Task<TweakScanResult> ScanTweakAsync(TweakDefinition tweak, CancellationToken ct = default)
     {
         var needsPower = tweak.Operations.Any(o => o.Kind == TweakOperationKind.PowerPlan);
-        var activePowerGuid = needsPower
-            ? await GetActivePowerSchemeGuidAsync(ct).ConfigureAwait(false)
-            : string.Empty;
+        var activePower = needsPower
+            ? await GetActivePowerSchemeInfoAsync(ct).ConfigureAwait(false)
+            : default;
 
-        return await ScanTweakInternalAsync(tweak, activePowerGuid, null, ct).ConfigureAwait(false);
+        return await ScanTweakInternalAsync(tweak, activePower, null, ct).ConfigureAwait(false);
     }
 
     public async Task<DryRunPreview> BuildDryRunPreviewAsync(
@@ -64,9 +70,9 @@ public sealed partial class TweakEngine
     {
         var list = tweaks.ToList();
         var needsPower = list.SelectMany(t => t.Operations).Any(o => o.Kind == TweakOperationKind.PowerPlan);
-        var activePowerGuid = needsPower
-            ? await GetActivePowerSchemeGuidAsync(ct).ConfigureAwait(false)
-            : string.Empty;
+        var activePower = needsPower
+            ? await GetActivePowerSchemeInfoAsync(ct).ConfigureAwait(false)
+            : default;
 
         var changes = new List<DryRunChangeItem>();
         foreach (var tweak in list)
@@ -74,7 +80,7 @@ public sealed partial class TweakEngine
             foreach (var op in tweak.Operations)
             {
                 ct.ThrowIfCancellationRequested();
-                var item = await BuildDryRunItemAsync(tweak, op, isRevert, activePowerGuid, ct).ConfigureAwait(false);
+                var item = await BuildDryRunItemAsync(tweak, op, isRevert, activePower, ct).ConfigureAwait(false);
                 changes.Add(item);
             }
         }
@@ -438,7 +444,122 @@ public sealed partial class TweakEngine
         };
     }
 
+    public Task<string?> SetServiceStartupWithBackupAsync(
+        string serviceName,
+        ServiceStartupMode targetMode,
+        bool stopIfDisabled = true,
+        bool createAutoBackup = true,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var state = _services.GetServiceState(serviceName);
+        if (!state.Exists)
+        {
+            throw new InvalidOperationException($"Service '{serviceName}' is not installed on this system.");
+        }
+
+        string? snapshotId = null;
+        if (createAutoBackup)
+        {
+            var snap = new BackupSnapshot
+            {
+                Id = $"snap-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}",
+                Name = $"Before Service {targetMode}: {serviceName}",
+                Description = $"Automatic snapshot captured before changing service '{serviceName}' from {state.StartupMode} to {targetMode}.",
+                CreatedAtUtc = DateTime.UtcNow,
+                AppVersion = AppMetadata.Version,
+                OsVersion = Environment.OSVersion.VersionString,
+                ServiceEntries =
+                [
+                    new ServiceSnapshotEntry
+                    {
+                        ServiceName = serviceName,
+                        Existed = true,
+                        OriginalStartupMode = state.StartupMode,
+                        WasRunning = state.IsRunning,
+                        PlannedStartupMode = targetMode
+                    }
+                ]
+            };
+
+            var settings = _storage.LoadSettings();
+            _storage.SaveSnapshot(snap, settings.MaxBackupRetention);
+            snapshotId = snap.Id;
+            _log.Info("Backup", $"Saved pre-change service snapshot '{snap.Id}' for '{serviceName}'.");
+        }
+
+        _services.SetStartupMode(serviceName, targetMode);
+        if (stopIfDisabled && targetMode == ServiceStartupMode.Disabled && state.IsRunning)
+        {
+            try
+            {
+                _services.StopService(serviceName, TimeSpan.FromSeconds(8));
+            }
+            catch
+            {
+                // Startup mode sudah diubah menjadi Disabled; stop tertunda saat reboot tetap aman
+            }
+        }
+
+        return Task.FromResult(snapshotId);
+    }
+
+    public async Task<string?> SetScheduledTaskEnabledWithBackupAsync(
+        string taskPath,
+        string? taskLabel,
+        bool enabled,
+        bool createAutoBackup = true,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var state = await _tasks.GetTaskStateAsync(taskPath, ct).ConfigureAwait(false);
+        if (!state.Exists)
+        {
+            throw new InvalidOperationException($"Scheduled task '{taskPath}' was not found.");
+        }
+
+        string? snapshotId = null;
+        if (createAutoBackup)
+        {
+            var label = string.IsNullOrWhiteSpace(taskLabel) ? taskPath : taskLabel.Trim();
+            var actionWord = enabled ? "Enable" : "Disable";
+            var snap = new BackupSnapshot
+            {
+                Id = $"snap-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}",
+                Name = $"Before Task {actionWord}: {label}",
+                Description = $"Automatic snapshot captured before setting scheduled task '{taskPath}' to {(enabled ? "Enabled" : "Disabled")}.",
+                CreatedAtUtc = DateTime.UtcNow,
+                AppVersion = AppMetadata.Version,
+                OsVersion = Environment.OSVersion.VersionString,
+                TaskEntries =
+                [
+                    new ScheduledTaskSnapshotEntry
+                    {
+                        TaskPath = taskPath,
+                        Existed = true,
+                        OriginalEnabled = state.IsEnabled,
+                        PlannedEnabled = enabled
+                    }
+                ]
+            };
+
+            var settings = _storage.LoadSettings();
+            _storage.SaveSnapshot(snap, settings.MaxBackupRetention);
+            snapshotId = snap.Id;
+            _log.Info("Backup", $"Saved pre-change scheduled task snapshot '{snap.Id}' for '{label}'.");
+        }
+
+        await _tasks.SetTaskEnabledAsync(taskPath, enabled, ct).ConfigureAwait(false);
+        return snapshotId;
+    }
+
     public async Task<string> GetActivePowerSchemeGuidAsync(CancellationToken ct = default)
+    {
+        var info = await GetActivePowerSchemeInfoAsync(ct).ConfigureAwait(false);
+        return info.Guid;
+    }
+
+    private async Task<ActivePowerSchemeInfo> GetActivePowerSchemeInfoAsync(CancellationToken ct)
     {
         var result = await _processRunner
             .RunAsync("powercfg.exe", "/GETACTIVESCHEME", TimeSpan.FromSeconds(10), ct)
@@ -446,11 +567,12 @@ public sealed partial class TweakEngine
 
         if (!result.Succeeded)
         {
-            return string.Empty;
+            return default;
         }
 
         var match = GuidRegex().Match(result.StandardOutput);
-        return match.Success ? match.Value.ToLowerInvariant() : string.Empty;
+        var guid = match.Success ? match.Value.ToLowerInvariant() : string.Empty;
+        return new ActivePowerSchemeInfo(guid, result.StandardOutput);
     }
 
     private async Task SetActivePowerSchemeGuidAsync(string guid, CancellationToken ct)
@@ -460,7 +582,7 @@ public sealed partial class TweakEngine
             throw new ArgumentException($"Invalid power scheme GUID: '{guid}'.", nameof(guid));
         }
 
-        var normalizedGuid = parsedGuid.ToString("D");
+        var normalizedGuid = parsedGuid.ToString("D").ToLowerInvariant();
 
         // Langkah A: Aktifkan langsung jika skema sudah terdaftar di sistem
         var res = await _processRunner
@@ -469,6 +591,18 @@ public sealed partial class TweakEngine
         if (res.Succeeded)
         {
             return;
+        }
+
+        // Langkah A2: Gunakan ulang GUID hasil duplikasi sebelumnya agar tidak terus membuat skema duplikat baru
+        if (TryGetPowerSchemeAlias(normalizedGuid, out var aliasedGuid))
+        {
+            var retryAlias = await _processRunner
+                .RunAsync("powercfg.exe", $"/SETACTIVE {aliasedGuid}", TimeSpan.FromSeconds(10), ct)
+                .ConfigureAwait(false);
+            if (retryAlias.Succeeded)
+            {
+                return;
+            }
         }
 
         // Langkah B: Jika skema tersembunyi (Modern Standby), duplikasi dengan destination GUID yang sama
@@ -486,7 +620,7 @@ public sealed partial class TweakEngine
             }
         }
 
-        // Langkah C: Duplikasi standar yang menghasilkan GUID baru di stdout, lalu aktifkan GUID hasil duplikasi tersebut
+        // Langkah C: Duplikasi standar yang menghasilkan GUID baru di stdout, lalu aktifkan & simpan alias GUID tersebut
         var dupNew = await _processRunner
             .RunAsync("powercfg.exe", $"/DUPLICATESCHEME {normalizedGuid}", TimeSpan.FromSeconds(10), ct)
             .ConfigureAwait(false);
@@ -501,6 +635,7 @@ public sealed partial class TweakEngine
                     .ConfigureAwait(false);
                 if (retryGenerated.Succeeded)
                 {
+                    RememberPowerSchemeAlias(normalizedGuid, targetGuid);
                     return;
                 }
 
@@ -523,9 +658,106 @@ public sealed partial class TweakEngine
         throw new InvalidOperationException($"powercfg failed to activate scheme '{normalizedGuid}': {err}");
     }
 
+    private void LoadSavedPowerSchemeAliases()
+    {
+        try
+        {
+            var settings = _storage.LoadSettings();
+            if (settings.PowerSchemeAliases is null)
+            {
+                return;
+            }
+
+            lock (_aliasSync)
+            {
+                foreach (var kv in settings.PowerSchemeAliases)
+                {
+                    if (Guid.TryParse(kv.Key, out var k) && Guid.TryParse(kv.Value, out var v))
+                    {
+                        _powerSchemeAliases[k.ToString("D").ToLowerInvariant()] = v.ToString("D").ToLowerInvariant();
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Abaikan bila file settings.json belum tersedia atau sedang tidak dapat dibaca
+        }
+    }
+
+    private bool TryGetPowerSchemeAlias(string canonicalGuid, out string aliasedGuid)
+    {
+        lock (_aliasSync)
+        {
+            if (_powerSchemeAliases.TryGetValue(canonicalGuid, out var found) && !string.IsNullOrWhiteSpace(found))
+            {
+                aliasedGuid = found;
+                return true;
+            }
+        }
+
+        aliasedGuid = string.Empty;
+        return false;
+    }
+
+    private void RememberPowerSchemeAlias(string canonicalGuid, string duplicatedGuid)
+    {
+        lock (_aliasSync)
+        {
+            _powerSchemeAliases[canonicalGuid] = duplicatedGuid;
+        }
+
+        try
+        {
+            var settings = _storage.LoadSettings();
+            settings.PowerSchemeAliases ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var existingKey = settings.PowerSchemeAliases.Keys
+                .FirstOrDefault(k => string.Equals(k, canonicalGuid, StringComparison.OrdinalIgnoreCase));
+            if (existingKey is not null && !string.Equals(existingKey, canonicalGuid, StringComparison.Ordinal))
+            {
+                settings.PowerSchemeAliases.Remove(existingKey);
+            }
+
+            settings.PowerSchemeAliases[canonicalGuid] = duplicatedGuid;
+            _storage.SaveSettings(settings);
+        }
+        catch
+        {
+            // Alias tetap tersimpan di memori sesi aktif meskipun gagal ditulis ke disk
+        }
+    }
+
+    private bool IsPowerSchemeApplied(ActivePowerSchemeInfo activePower, string targetSchemeGuid)
+    {
+        if (string.IsNullOrWhiteSpace(activePower.Guid) || string.IsNullOrWhiteSpace(targetSchemeGuid))
+        {
+            return false;
+        }
+
+        if (string.Equals(activePower.Guid, targetSchemeGuid, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (TryGetPowerSchemeAlias(targetSchemeGuid, out var aliasedGuid)
+            && string.Equals(activePower.Guid, aliasedGuid, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (string.Equals(targetSchemeGuid, HighPerformanceSchemeGuid, StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(activePower.RawOutput)
+            && activePower.RawOutput.Contains("(High performance)", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
     private async Task<TweakScanResult> ScanTweakInternalAsync(
         TweakDefinition tweak,
-        string activePowerGuid,
+        ActivePowerSchemeInfo activePower,
         Dictionary<string, ScheduledTaskStateSnapshot>? taskCache,
         CancellationToken ct)
     {
@@ -535,7 +767,7 @@ public sealed partial class TweakEngine
 
         foreach (var op in tweak.Operations)
         {
-            var (isApplicable, isApplied) = await EvaluateOperationAsync(op, activePowerGuid, taskCache, ct).ConfigureAwait(false);
+            var (isApplicable, isApplied) = await EvaluateOperationAsync(op, activePower, taskCache, ct).ConfigureAwait(false);
             if (isApplicable)
             {
                 applicable++;
@@ -574,7 +806,7 @@ public sealed partial class TweakEngine
 
     private async Task<(bool IsApplicable, bool IsApplied)> EvaluateOperationAsync(
         TweakOperation op,
-        string activePowerGuid,
+        ActivePowerSchemeInfo activePower,
         Dictionary<string, ScheduledTaskStateSnapshot>? taskCache,
         CancellationToken ct)
     {
@@ -610,9 +842,7 @@ public sealed partial class TweakEngine
             }
             case TweakOperationKind.PowerPlan:
             {
-                var applied = !string.IsNullOrWhiteSpace(activePowerGuid)
-                              && string.Equals(activePowerGuid, op.PowerSchemeGuid, StringComparison.OrdinalIgnoreCase);
-                return (true, applied);
+                return (true, IsPowerSchemeApplied(activePower, op.PowerSchemeGuid));
             }
             default:
                 return (false, false);
@@ -623,7 +853,7 @@ public sealed partial class TweakEngine
         TweakDefinition tweak,
         TweakOperation op,
         bool isRevert,
-        string activePowerGuid,
+        ActivePowerSchemeInfo activePower,
         CancellationToken ct)
     {
         string currentText;
@@ -681,10 +911,10 @@ public sealed partial class TweakEngine
             }
             case TweakOperationKind.PowerPlan:
             {
-                currentText = string.IsNullOrWhiteSpace(activePowerGuid) ? "<Unknown>" : activePowerGuid;
+                currentText = string.IsNullOrWhiteSpace(activePower.Guid) ? "<Unknown>" : activePower.Guid;
                 var targetGuid = isRevert ? op.DefaultPowerSchemeGuid : op.PowerSchemeGuid;
                 plannedText = targetGuid;
-                willChange = !string.Equals(activePowerGuid, targetGuid, StringComparison.OrdinalIgnoreCase);
+                willChange = !IsPowerSchemeApplied(activePower, targetGuid);
                 break;
             }
             default:

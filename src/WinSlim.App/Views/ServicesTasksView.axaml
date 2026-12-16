@@ -2,7 +2,9 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ctrl="using:WinSlim.App.Controls"
              xmlns:conv="using:WinSlim.App.Converters"
+             xmlns:vm="using:WinSlim.App.ViewModels"
              x:Class="WinSlim.App.Views.ServicesTasksView"
+             x:DataType="vm:MainWindowViewModel"
              x:Name="RootSvcTasks">
 
   <Grid RowDefinitions="Auto,Auto,*" Margin="18,14,18,14" RowSpacing="10">
@@ -45,8 +47,13 @@
                   IsVisible="{Binding ServicesTasksSubTab, Converter={x:Static conv:StatusConverters.StringEquals}, ConverterParameter=Services}"
                   HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
       <ItemsControl ItemsSource="{Binding FilteredServices}" Margin="0,0,8,0">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <VirtualizingStackPanel />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
-          <DataTemplate>
+          <DataTemplate x:DataType="vm:ServiceRowViewModel">
             <Border Classes="row-card" Margin="0,0,0,6">
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                 <StackPanel Grid.Column="0" Spacing="3">
@@ -72,13 +79,13 @@
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                   <Button Classes="btn-danger" Height="27" Padding="9,0"
                           IsEnabled="{Binding CanModify}"
-                          Command="{Binding #RootSvcTasks.DataContext.SetServiceDisabledCommand}"
+                          Command="{Binding #RootSvcTasks.((vm:MainWindowViewModel)DataContext).SetServiceDisabledCommand}"
                           CommandParameter="{Binding}">
                     <TextBlock Text="Disable" FontSize="11" />
                   </Button>
                   <Button Classes="btn" Height="27" Padding="9,0"
                           IsEnabled="{Binding CanModify}"
-                          Command="{Binding #RootSvcTasks.DataContext.SetServiceManualCommand}"
+                          Command="{Binding #RootSvcTasks.((vm:MainWindowViewModel)DataContext).SetServiceManualCommand}"
                           CommandParameter="{Binding}">
                     <TextBlock Text="Manual" FontSize="11" />
                   </Button>
@@ -95,8 +102,13 @@
                   IsVisible="{Binding ServicesTasksSubTab, Converter={x:Static conv:StatusConverters.StringEquals}, ConverterParameter=Tasks}"
                   HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
       <ItemsControl ItemsSource="{Binding FilteredTasks}" Margin="0,0,8,0">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <VirtualizingStackPanel />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
-          <DataTemplate>
+          <DataTemplate x:DataType="vm:TaskRowViewModel">
             <Border Classes="row-card" Margin="0,0,0,6">
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                 <StackPanel Grid.Column="0" Spacing="3">
@@ -113,7 +125,7 @@
 
                 <Button Grid.Column="1" Classes="btn" Height="27" Padding="10,0" VerticalAlignment="Center"
                         IsEnabled="{Binding Exists}"
-                        Command="{Binding #RootSvcTasks.DataContext.ToggleScheduledTaskCommand}"
+                        Command="{Binding #RootSvcTasks.((vm:MainWindowViewModel)DataContext).ToggleScheduledTaskCommand}"
                         CommandParameter="{Binding}">
                   <TextBlock Text="Toggle State" FontSize="11" />
                 </Button>

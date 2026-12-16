@@ -2,7 +2,7 @@
 
 <img src="src/WinSlim.App/Assets/appicon.png" alt="WinSlim Logo" width="96" height="96" />
 
-<h1>WinSlim v1 (v1.0.1)</h1>
+<h1>WinSlim v1 (v1.0.2)</h1>
 
 <p><strong>Native Portable Windows 10/11 Runtime Debloater &amp; System Optimizer</strong><br />
 Built with <strong>.NET 10</strong> + <strong>Avalonia UI 12</strong> &middot; Zero WebView2 Overhead &middot; Zed.dev Layout with Strict GitHub Dark Theme &amp; Ioskeley Mono</p>
@@ -86,7 +86,7 @@ Compiled natively on **.NET 10** and **Avalonia UI 12**, WinSlim runs with zero 
 | **Personalize & Shell** | 36 instant live toggles for Dark Theme, Classic Windows 11 Context Menu, Left Taskbar, Clock Seconds, File Extensions, Hidden Files, Compact Mode, Sticky Keys, Verbose Boot, native `sudo` & Reset Defaults |
 | **Defender Control** | Live Real-Time & Tamper Protection status (with missing/inactive `WinDefend` detection), Scan CPU cap (`10%`/`15%`/`50%`), Cloud telemetry toggle, Path/Extension/Process Exclusions Manager, Full Disable/Re-Enable policies (Advanced) |
 | **UWP / Appx Apps** | Installed & Provisioned package scanner, `Safe` / `Optional` / `Protected` badges, protected critical allowlist, batch removal with `Deprovisioned` anti-reinstall guard, `winget` reinstall |
-| **Services & Tasks** | Live Win32 SCM service startup control (`Disable` / `Manual` across 21 services) and live telemetry Scheduled Task toggle (12 tasks) |
+| **Services & Tasks** | Live Win32 SCM service startup control (`Disable` / `Manual` across 21 services) and live telemetry Scheduled Task toggle (12 tasks) with pre-change auto-backup snapshots and `Advanced` safety guardrails |
 | **Backups & Profiles** | Automatic pre-apply snapshots, manual full baseline snapshots, before/after inspector, 1-click restore, JSON profile Export/Import, Windows Restore Point |
 | **Portable Architecture** | Single-file `WinSlim.exe`, all runtime files stored in local `data/`, automatic user-path/token redaction in logs, GitHub Releases update checker |
 
@@ -94,7 +94,7 @@ Compiled natively on **.NET 10** and **Avalonia UI 12**, WinSlim runs with zero 
 
 ## Portable Setup & Directory Layout
 
-1. Download either the standalone `WinSlim.exe` or `WinSlim-v1.0.1-win-x64-portable.zip` from Releases.
+1. Download either the standalone `WinSlim.exe` or `WinSlim-v1.0.2-win-x64-portable.zip` from Releases.
 2. Verify file integrity with the accompanying `.sha256` checksum:
    ```powershell
    Get-FileHash .\WinSlim.exe -Algorithm SHA256
@@ -155,6 +155,7 @@ WinSlim/
 ├── CHANGELOG.md
 ├── CHANGELOG_v1.0.0.md
 ├── CHANGELOG_v1.0.1.md
+├── CHANGELOG_v1.0.2.md
 ├── LICENSE
 ├── README.md
 ├── WinSlim.slnx

@@ -2,8 +2,11 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ctrl="using:WinSlim.App.Controls"
         xmlns:conv="using:WinSlim.App.Converters"
+        xmlns:models="using:WinSlim.Core.Models"
         xmlns:views="using:WinSlim.App.Views"
+        xmlns:vm="using:WinSlim.App.ViewModels"
         x:Class="WinSlim.App.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
         Title="{Binding AppTitle, StringFormat={}{0} — Portable Windows Debloater}"
         Icon="avares://WinSlim/Assets/icon.ico"
         Width="1280"
@@ -288,8 +291,13 @@
 
               <ScrollViewer Grid.Row="1" Name="LogsScrollViewer" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="12,6">
                 <ItemsControl ItemsSource="{Binding LogEntries}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <VirtualizingStackPanel />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
                   <ItemsControl.ItemTemplate>
-                    <DataTemplate>
+                    <DataTemplate x:DataType="models:LogEntry">
                       <SelectableTextBlock Text="{Binding FormattedLine}" FontSize="11" Margin="0,1" TextWrapping="Wrap"
                                            Foreground="{Binding Level, Converter={x:Static conv:StatusConverters.LogLevelToBrush}}" />
                     </DataTemplate>

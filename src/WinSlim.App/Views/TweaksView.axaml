@@ -2,7 +2,9 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ctrl="using:WinSlim.App.Controls"
              xmlns:conv="using:WinSlim.App.Converters"
-             x:Class="WinSlim.App.Views.TweaksView">
+             xmlns:vm="using:WinSlim.App.ViewModels"
+             x:Class="WinSlim.App.Views.TweaksView"
+             x:DataType="vm:MainWindowViewModel">
 
   <Grid RowDefinitions="Auto,Auto,*" Margin="18,14,18,14" RowSpacing="10">
 
@@ -52,8 +54,13 @@
     <!-- Daftar Tweak -->
     <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
       <ItemsControl ItemsSource="{Binding FilteredTweaks}" Margin="0,0,8,0">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <VirtualizingStackPanel />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
-          <DataTemplate>
+          <DataTemplate x:DataType="vm:TweakRowViewModel">
             <Border Classes="row-card" Margin="0,0,0,7">
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                 <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" VerticalAlignment="Center" />

@@ -111,7 +111,7 @@ public sealed class PersonalizeServiceTests
     }
 
     [Fact]
-    public void AdaptedAtlasPersonalizeOptions_ShouldToggleAndRevertCleanly()
+    public async Task AdaptedAtlasPersonalizeOptions_ShouldToggleAndRevertCleanly()
     {
         using var temp = new TempDirectoryScope();
         var log = new LogService(new PortablePaths(temp.Path));
@@ -140,8 +140,16 @@ public sealed class PersonalizeServiceTests
         var spotlight = PersonalizeService.GetById("pers-hide-desktop-spotlight")!;
         Assert.True(service.SetOptionEnabled(spotlight, true).Succeeded);
         Assert.Equal("1", reg.ReadValue(RegistryRootHive.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel", "{2cc5ca98-6485-489a-920e-b3e88a6ccce3}").Value);
+        Assert.Equal("1", reg.ReadValue(RegistryRootHive.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel", "{2cc5ca98-6485-489a-920e-b3e88a6ccce3}").Value);
+
+        var engine = new TweakEngine(reg, new InMemoryServiceAccessor(), new InMemoryScheduledTaskAccessor(), new FakeProcessRunner(), new PortableStorageService(new PortablePaths(temp.Path)), log);
+        var catalogSpotlight = TweakCatalog.GetById("ui-hide-desktop-spotlight")!;
+        Assert.Equal(TweakStatus.Applied, (await engine.ScanTweakAsync(catalogSpotlight)).Status);
+
         Assert.True(service.SetOptionEnabled(spotlight, false).Succeeded);
         Assert.False(reg.Contains(RegistryRootHive.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel", "{2cc5ca98-6485-489a-920e-b3e88a6ccce3}"));
+        Assert.False(reg.Contains(RegistryRootHive.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel", "{2cc5ca98-6485-489a-920e-b3e88a6ccce3}"));
+        Assert.Equal(TweakStatus.Default, (await engine.ScanTweakAsync(catalogSpotlight)).Status);
 
         var menuLimit = PersonalizeService.GetById("pers-raise-context-menu-limit")!;
         Assert.True(service.SetOptionEnabled(menuLimit, true).Succeeded);
