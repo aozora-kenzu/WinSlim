@@ -6,9 +6,12 @@ namespace WinSlim.Core.Services;
 // Layanan live toggle kustomisasi visual, Taskbar, File Explorer, dan Quality-of-Life Windows 10/11
 public sealed class PersonalizeService
 {
+    public const string BatteryPowerModeOptionId = "pers-battery-best-performance";
+
     private readonly IRegistryAccessor _registry;
     private readonly LogService _log;
     private readonly PortableStorageService? _storage;
+    private readonly IPowerOverlayAccessor? _powerOverlay;
 
     private static readonly IReadOnlyList<PersonalizeOptionDefinition> Catalog = BuildCatalog();
     private static readonly IReadOnlyDictionary<string, PersonalizeOptionDefinition> CatalogMap =
@@ -17,11 +20,13 @@ public sealed class PersonalizeService
     public PersonalizeService(
         IRegistryAccessor registry,
         LogService log,
-        PortableStorageService? storage = null)
+        PortableStorageService? storage = null,
+        IPowerOverlayAccessor? powerOverlay = null)
     {
         _registry = registry;
         _log = log;
         _storage = storage;
+        _powerOverlay = powerOverlay;
     }
 
     public static IReadOnlyList<PersonalizeOptionDefinition> GetAllOptions() => Catalog;
@@ -42,6 +47,11 @@ public sealed class PersonalizeService
 
     public bool IsOptionEnabled(PersonalizeOptionDefinition option)
     {
+        if (option.Id.Equals(BatteryPowerModeOptionId, StringComparison.OrdinalIgnoreCase) && _powerOverlay is not null)
+        {
+            return _powerOverlay.GetActiveOverlayScheme() == PowerOverlayGuids.BestPerformance;
+        }
+
         foreach (var entry in option.Entries)
         {
             var current = _registry.ReadValue(entry.Hive, entry.SubKeyPath, entry.ValueName);
@@ -68,6 +78,19 @@ public sealed class PersonalizeService
                     enabled,
                     $"Before Personalize {(enabled ? "Enable" : "Disable")}: {option.Name}",
                     $"Automatic snapshot captured before {(enabled ? "enabling" : "disabling")} '{option.Name}'.");
+            }
+
+            if (option.Id.Equals(BatteryPowerModeOptionId, StringComparison.OrdinalIgnoreCase) && _powerOverlay is not null)
+            {
+                _powerOverlay.SetActiveOverlayScheme(
+                    enabled ? PowerOverlayGuids.BestPerformance : PowerOverlayGuids.DefaultBalanced);
+                var modeLabel = enabled ? "Best Performance" : "Windows Default";
+                _log.Success("Personalize", $"Switched Power & Battery Mode to {modeLabel}.");
+                return new PersonalizeChangeResult(
+                    true,
+                    $"Power & Battery Mode set to {modeLabel}.",
+                    option.RequiresExplorerRestart,
+                    option.RequiresReboot);
             }
 
             foreach (var entry in option.Entries)
@@ -175,8 +198,26 @@ public sealed class PersonalizeService
         };
 
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var overlayCaptured = false;
         foreach (var opt in options)
         {
+            if (opt.Id.Equals(BatteryPowerModeOptionId, StringComparison.OrdinalIgnoreCase) && _powerOverlay is not null)
+            {
+                if (!overlayCaptured)
+                {
+                    var currentOverlay = _powerOverlay.GetActiveOverlayScheme();
+                    snapshot.PowerOverlayEntries.Add(new PowerOverlaySnapshotEntry
+                    {
+                        OriginalOverlayGuid = currentOverlay.ToString("D"),
+                        PlannedOverlayGuid = enabled
+                            ? PowerOverlayGuids.BestPerformanceString
+                            : PowerOverlayGuids.DefaultBalancedString
+                    });
+                    overlayCaptured = true;
+                }
+                continue;
+            }
+
             foreach (var entry in opt.Entries)
             {
                 var key = $"{entry.Hive}|{entry.SubKeyPath}|{entry.ValueName}";
@@ -960,6 +1001,34 @@ public sealed class PersonalizeService
                     ValueName = "Enabled",
                     EnabledValue = "3",
                     DisabledValue = "0"
+                }
+            ]
+        },
+        new()
+        {
+            Id = BatteryPowerModeOptionId,
+            Name = "Power & Battery Mode (Default <-> Best Performance)",
+            Description = "Switches Windows Power Mode (Battery & Plugged In) between Windows Default (Balanced) and Best Performance.",
+            Group = PersonalizeGroup.UsabilityAndQol,
+            Entries =
+            [
+                new()
+                {
+                    Hive = RegistryRootHive.LocalMachine,
+                    SubKeyPath = @"SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes",
+                    ValueName = "ActiveOverlayDcPowerScheme",
+                    ValueKind = RegistryDataKind.String,
+                    EnabledValue = PowerOverlayGuids.BestPerformanceString,
+                    DisabledValue = PowerOverlayGuids.DefaultBalancedString
+                },
+                new()
+                {
+                    Hive = RegistryRootHive.LocalMachine,
+                    SubKeyPath = @"SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes",
+                    ValueName = "ActiveOverlayAcPowerScheme",
+                    ValueKind = RegistryDataKind.String,
+                    EnabledValue = PowerOverlayGuids.BestPerformanceString,
+                    DisabledValue = PowerOverlayGuids.DefaultBalancedString
                 }
             ]
         }

@@ -189,6 +189,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             var item = new PersonalizeItemViewModel(opt, OnPersonalizeItemToggled);
             _allPersonalizeItems.Add(item);
+            if (opt.Id.Equals(PersonalizeService.BatteryPowerModeOptionId, StringComparison.OrdinalIgnoreCase))
+            {
+                BatteryPowerModeItem = item;
+                continue;
+            }
             switch (opt.Group)
             {
                 case PersonalizeGroup.ThemeAndVisuals:

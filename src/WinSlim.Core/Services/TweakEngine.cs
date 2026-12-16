@@ -16,6 +16,7 @@ public sealed partial class TweakEngine
     private readonly IProcessRunner _processRunner;
     private readonly PortableStorageService _storage;
     private readonly LogService _log;
+    private readonly IPowerOverlayAccessor? _powerOverlay;
     private readonly object _aliasSync = new();
     private readonly Dictionary<string, string> _powerSchemeAliases = new(StringComparer.OrdinalIgnoreCase);
 
@@ -25,7 +26,8 @@ public sealed partial class TweakEngine
         IScheduledTaskAccessor tasks,
         IProcessRunner processRunner,
         PortableStorageService storage,
-        LogService log)
+        LogService log,
+        IPowerOverlayAccessor? powerOverlay = null)
     {
         _registry = registry;
         _services = services;
@@ -33,6 +35,7 @@ public sealed partial class TweakEngine
         _processRunner = processRunner;
         _storage = storage;
         _log = log;
+        _powerOverlay = powerOverlay;
         LoadSavedPowerSchemeAliases();
     }
 
@@ -118,6 +121,7 @@ public sealed partial class TweakEngine
         var seenSvc = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var seenTask = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var powerCaptured = false;
+        var overlayCaptured = false;
 
         foreach (var tweak in list)
         {
@@ -196,6 +200,20 @@ public sealed partial class TweakEngine
                             });
                             powerCaptured = true;
                         }
+                        break;
+
+                    case TweakOperationKind.PowerOverlay:
+                        if (overlayCaptured)
+                        {
+                            break;
+                        }
+
+                        snapshot.PowerOverlayEntries.Add(new PowerOverlaySnapshotEntry
+                        {
+                            OriginalOverlayGuid = GetCurrentPowerOverlayGuid().ToString("D"),
+                            PlannedOverlayGuid = op.PowerSchemeGuid
+                        });
+                        overlayCaptured = true;
                         break;
                 }
             }
@@ -344,11 +362,13 @@ public sealed partial class TweakEngine
                     else
                     {
                         _registry.DeleteValue(entry.Hive, entry.SubKeyPath, entry.ValueName);
+                        SyncPowerOverlayIfNeeded(entry.Hive, entry.SubKeyPath, entry.ValueName, null);
                     }
                 }
                 else if (entry.OriginalValue is not null)
                 {
                     _registry.WriteValue(entry.Hive, entry.SubKeyPath, entry.ValueName, entry.ValueKind, entry.OriginalValue);
+                    SyncPowerOverlayIfNeeded(entry.Hive, entry.SubKeyPath, entry.ValueName, entry.OriginalValue);
                 }
                 restored++;
             }
@@ -423,6 +443,28 @@ public sealed partial class TweakEngine
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 errors.Add($"PowerPlan {entry.OriginalSchemeGuid}: {ex.Message}");
+            }
+        }
+
+        foreach (var entry in snapshot.PowerOverlayEntries)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(entry.OriginalOverlayGuid))
+            {
+                continue;
+            }
+
+            try
+            {
+                var guid = Guid.TryParse(entry.OriginalOverlayGuid, out var parsed)
+                    ? parsed
+                    : PowerOverlayGuids.DefaultBalanced;
+                _powerOverlay?.SetActiveOverlayScheme(guid);
+                restored++;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                errors.Add($"PowerOverlay {entry.OriginalOverlayGuid}: {ex.Message}");
             }
         }
 
@@ -844,6 +886,14 @@ public sealed partial class TweakEngine
             {
                 return (true, IsPowerSchemeApplied(activePower, op.PowerSchemeGuid));
             }
+            case TweakOperationKind.PowerOverlay:
+            {
+                var currentOverlay = GetCurrentPowerOverlayGuid();
+                var target = Guid.TryParse(op.PowerSchemeGuid, out var parsed)
+                    ? parsed
+                    : PowerOverlayGuids.BestPerformance;
+                return (true, currentOverlay == target);
+            }
             default:
                 return (false, false);
         }
@@ -917,6 +967,18 @@ public sealed partial class TweakEngine
                 willChange = !IsPowerSchemeApplied(activePower, targetGuid);
                 break;
             }
+            case TweakOperationKind.PowerOverlay:
+            {
+                var currentOverlay = GetCurrentPowerOverlayGuid();
+                currentText = FormatOverlayLabel(currentOverlay);
+                var targetGuid = isRevert ? op.DefaultPowerSchemeGuid : op.PowerSchemeGuid;
+                var parsedTarget = Guid.TryParse(targetGuid, out var parsed)
+                    ? parsed
+                    : PowerOverlayGuids.DefaultBalanced;
+                plannedText = FormatOverlayLabel(parsedTarget);
+                willChange = currentOverlay != parsedTarget;
+                break;
+            }
             default:
                 currentText = "<Unknown>";
                 plannedText = "<Unknown>";
@@ -951,15 +1013,19 @@ public sealed partial class TweakEngine
                     else if (op.DeleteValueOnRevert || op.DefaultValue is null)
                     {
                         _registry.DeleteValue(op.Hive, op.SubKeyPath, op.ValueName);
+                        SyncPowerOverlayIfNeeded(op.Hive, op.SubKeyPath, op.ValueName, null);
                     }
                     else
                     {
                         _registry.WriteValue(op.Hive, op.SubKeyPath, op.ValueName, op.ValueKind, op.DefaultValue);
+                        SyncPowerOverlayIfNeeded(op.Hive, op.SubKeyPath, op.ValueName, op.DefaultValue);
                     }
                 }
                 else
                 {
-                    _registry.WriteValue(op.Hive, op.SubKeyPath, op.ValueName, op.ValueKind, op.ApplyValue ?? string.Empty);
+                    var applyVal = op.ApplyValue ?? string.Empty;
+                    _registry.WriteValue(op.Hive, op.SubKeyPath, op.ValueName, op.ValueKind, applyVal);
+                    SyncPowerOverlayIfNeeded(op.Hive, op.SubKeyPath, op.ValueName, applyVal);
                 }
                 break;
 
@@ -1007,7 +1073,63 @@ public sealed partial class TweakEngine
                 await SetActivePowerSchemeGuidAsync(targetGuid, ct).ConfigureAwait(false);
                 break;
             }
+            case TweakOperationKind.PowerOverlay:
+            {
+                var targetGuid = isRevert ? op.DefaultPowerSchemeGuid : op.PowerSchemeGuid;
+                var guid = Guid.TryParse(targetGuid, out var parsed)
+                    ? parsed
+                    : PowerOverlayGuids.DefaultBalanced;
+                if (_powerOverlay is null)
+                {
+                    throw new InvalidOperationException("Windows Power Overlay accessor is not available.");
+                }
+                _powerOverlay.SetActiveOverlayScheme(guid);
+                break;
+            }
         }
+    }
+
+    private Guid GetCurrentPowerOverlayGuid()
+    {
+        if (_powerOverlay is not null)
+        {
+            return _powerOverlay.GetActiveOverlayScheme();
+        }
+
+        var dc = _registry.ReadValue(
+            RegistryRootHive.LocalMachine,
+            @"SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes",
+            "ActiveOverlayDcPowerScheme");
+        return dc.Existed && Guid.TryParse(dc.Value, out var parsed)
+            ? parsed
+            : PowerOverlayGuids.DefaultBalanced;
+    }
+
+    private static string FormatOverlayLabel(Guid guid)
+    {
+        if (guid == PowerOverlayGuids.BestPerformance) return "Best Performance";
+        if (guid == PowerOverlayGuids.BetterBattery) return "Best Power Efficiency";
+        if (guid == Guid.Empty) return "Default (Balanced)";
+        return guid.ToString("D");
+    }
+
+    private void SyncPowerOverlayIfNeeded(RegistryRootHive hive, string subKeyPath, string valueName, string? rawGuid)
+    {
+        if (_powerOverlay is null
+            || hive != RegistryRootHive.LocalMachine
+            || !subKeyPath.Equals(@"SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (!valueName.Equals("ActiveOverlayDcPowerScheme", StringComparison.OrdinalIgnoreCase)
+            && !valueName.Equals("ActiveOverlayAcPowerScheme", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var guid = Guid.TryParse(rawGuid, out var parsed) ? parsed : PowerOverlayGuids.DefaultBalanced;
+        _powerOverlay.SetActiveOverlayScheme(guid);
     }
 
     [GeneratedRegex(@"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")]

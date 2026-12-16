@@ -14,9 +14,10 @@ public sealed class BackupSnapshot
     public List<ServiceSnapshotEntry> ServiceEntries { get; set; } = [];
     public List<ScheduledTaskSnapshotEntry> TaskEntries { get; set; } = [];
     public List<PowerPlanSnapshotEntry> PowerEntries { get; set; } = [];
+    public List<PowerOverlaySnapshotEntry> PowerOverlayEntries { get; set; } = [];
 
     public int TotalEntries =>
-        RegistryEntries.Count + ServiceEntries.Count + TaskEntries.Count + PowerEntries.Count;
+        RegistryEntries.Count + ServiceEntries.Count + TaskEntries.Count + PowerEntries.Count + PowerOverlayEntries.Count;
 }
 
 public sealed class RegistrySnapshotEntry
@@ -52,4 +53,10 @@ public sealed class PowerPlanSnapshotEntry
 {
     public string OriginalSchemeGuid { get; set; } = string.Empty;
     public string PlannedSchemeGuid { get; set; } = string.Empty;
+}
+
+public sealed class PowerOverlaySnapshotEntry
+{
+    public string OriginalOverlayGuid { get; set; } = string.Empty;
+    public string PlannedOverlayGuid { get; set; } = string.Empty;
 }

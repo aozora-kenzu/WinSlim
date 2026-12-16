@@ -12,6 +12,7 @@ public sealed partial class MainWindowViewModel
     [ObservableProperty] private bool _pendingExplorerRestartBanner;
     [ObservableProperty] private int _personalizeActiveCount;
     public int PersonalizeTotalCount => _allPersonalizeItems.Count;
+    public PersonalizeItemViewModel? BatteryPowerModeItem { get; private set; }
     public ObservableCollection<PersonalizeItemViewModel> PersonalizeThemeItems { get; } = [];
     public ObservableCollection<PersonalizeItemViewModel> PersonalizeTaskbarItems { get; } = [];
     public ObservableCollection<PersonalizeItemViewModel> PersonalizeExplorerItems { get; } = [];
@@ -160,6 +161,18 @@ public sealed partial class MainWindowViewModel
         catch
         {
             // Abaikan kegagalan sinkronisasi background agar tidak mengganggu toggle user
+        }
+    }
+
+    [RelayCommand]
+    private void SetBatteryPowerMode(string? mode)
+    {
+        if (BatteryPowerModeItem is null || IsBusy) return;
+
+        var wantBestPerformance = string.Equals(mode, "BestPerformance", StringComparison.OrdinalIgnoreCase);
+        if (BatteryPowerModeItem.IsEnabled != wantBestPerformance)
+        {
+            BatteryPowerModeItem.IsEnabled = wantBestPerformance;
         }
     }
 

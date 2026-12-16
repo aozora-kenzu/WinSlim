@@ -876,6 +876,20 @@ public static class TweakCatalog
         },
         new()
         {
+            Id = "perf-battery-best-performance",
+            Name = "Power & Battery Mode: Best Performance",
+            Description = "Switches Windows 10/11 Power Mode (Battery & Plugged In) from Windows Default to Best Performance overlay (synced with Personalize switcher).",
+            Category = TweakCategory.PowerAndPerformance,
+            Risk = RiskLevel.Moderate,
+            ImpactSummary = "Maximizes CPU boost responsiveness on laptops/PCs; revert to follow Windows Default power mode.",
+            Tags = ["power", "battery", "performance", "gaming"],
+            Operations =
+            [
+                TweakOperation.PowerOverlay(Abstractions.PowerOverlayGuids.BestPerformanceString, Abstractions.PowerOverlayGuids.DefaultBalancedString)
+            ]
+        },
+        new()
+        {
             Id = "perf-multimedia-scheduling",
             Name = "Optimize Multimedia & Gaming Thread Scheduling",
             Description = "Sets SystemResponsiveness to 10 and prioritizes Games thread scheduling category and priority in MMCSS.",
@@ -1460,6 +1474,7 @@ public static class TweakCatalog
                 "perf-disable-gamedvr",
                 "perf-background-apps-off",
                 "perf-high-performance-plan",
+                "perf-battery-best-performance",
                 "perf-multimedia-scheduling",
                 "perf-enable-long-paths",
                 "perf-disable-startup-delay",

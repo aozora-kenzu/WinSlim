@@ -1,5 +1,6 @@
 using WinSlim.Core.Models;
 using WinSlim.Core.Services;
+using WinSlim.Core.Services.Abstractions;
 using Xunit;
 
 namespace WinSlim.Core.Tests;
@@ -11,7 +12,7 @@ public sealed class PersonalizeServiceTests
     public void Catalog_ShouldCoverAllFourPersonalizeGroupsWithUniqueIds()
     {
         var all = PersonalizeService.GetAllOptions();
-        Assert.Equal(36, all.Count);
+        Assert.Equal(37, all.Count);
         Assert.Equal(all.Count, all.Select(o => o.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count());
 
         foreach (var group in Enum.GetValues<PersonalizeGroup>())
@@ -162,5 +163,57 @@ public sealed class PersonalizeServiceTests
         Assert.Equal("3", reg.ReadValue(RegistryRootHive.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Sudo", "Enabled").Value);
         Assert.True(service.SetOptionEnabled(sudo, false).Succeeded);
         Assert.Equal("0", reg.ReadValue(RegistryRootHive.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Sudo", "Enabled").Value);
+    }
+
+    [Fact]
+    public async Task BatteryPowerModeSwitcher_ShouldToggleDefaultAndBestPerformance_AndSyncWithGamingPreset()
+    {
+        using var temp = new TempDirectoryScope();
+        var log = new LogService(new PortablePaths(temp.Path));
+        var reg = new InMemoryRegistryAccessor();
+        var overlay = new InMemoryPowerOverlayAccessor();
+        var storage = new PortableStorageService(new PortablePaths(temp.Path));
+        var personalize = new PersonalizeService(reg, log, storage, overlay);
+        var engine = new TweakEngine(reg, new InMemoryServiceAccessor(), new InMemoryScheduledTaskAccessor(), new FakeProcessRunner(), storage, log, overlay);
+
+        var powerModeOpt = PersonalizeService.GetById(PersonalizeService.BatteryPowerModeOptionId)!;
+        var catalogTweak = TweakCatalog.GetById("perf-battery-best-performance")!;
+        var gamingPreset = TweakCatalog.GetBuiltInPresets().First(p => p.Id == "preset-gaming");
+
+        Assert.Contains("perf-battery-best-performance", gamingPreset.TweakIds, StringComparer.OrdinalIgnoreCase);
+        Assert.False(personalize.IsOptionEnabled(powerModeOpt));
+
+        // 1. Toggle di Personalize -> Best Performance
+        Assert.True(personalize.SetOptionEnabled(powerModeOpt, true).Succeeded);
+        Assert.True(personalize.IsOptionEnabled(powerModeOpt));
+        Assert.Equal(PowerOverlayGuids.BestPerformance, overlay.ActiveOverlay);
+        Assert.Equal(TweakStatus.Applied, (await engine.ScanTweakAsync(catalogTweak)).Status);
+
+        // 2. Toggle di Personalize -> Default (mengikuti Windows Default / Balanced)
+        Assert.True(personalize.SetOptionEnabled(powerModeOpt, false).Succeeded);
+        Assert.False(personalize.IsOptionEnabled(powerModeOpt));
+        Assert.Equal(PowerOverlayGuids.DefaultBalanced, overlay.ActiveOverlay);
+        Assert.Equal(TweakStatus.Default, (await engine.ScanTweakAsync(catalogTweak)).Status);
+
+        // 3. Apply lewat Preset/TweakEngine -> Personalize otomatis ikut tersinkron
+        var applyRes = await engine.ApplyTweaksAsync([catalogTweak], createAutoBackup: true);
+        Assert.True(applyRes.Succeeded);
+        Assert.True(personalize.IsOptionEnabled(powerModeOpt));
+        Assert.Equal(PowerOverlayGuids.BestPerformance, overlay.ActiveOverlay);
+
+        // 4. Restore snapshot -> PowerOverlay kembali ke Default tanpa menyentuh HKLM PowerSchemes
+        var snap = storage.LoadSnapshot(applyRes.BackupSnapshotId!)!;
+        var restoreRes = await engine.RestoreSnapshotAsync(snap);
+        Assert.True(restoreRes.Succeeded);
+        Assert.False(personalize.IsOptionEnabled(powerModeOpt));
+        Assert.Equal(PowerOverlayGuids.DefaultBalanced, overlay.ActiveOverlay);
+
+        // 5. Apply lalu Revert langsung lewat TweakEngine
+        Assert.True((await engine.ApplyTweaksAsync([catalogTweak], createAutoBackup: false)).Succeeded);
+        Assert.True(personalize.IsOptionEnabled(powerModeOpt));
+        var revertRes = await engine.RevertTweaksAsync([catalogTweak]);
+        Assert.True(revertRes.Succeeded);
+        Assert.False(personalize.IsOptionEnabled(powerModeOpt));
+        Assert.Equal(PowerOverlayGuids.DefaultBalanced, overlay.ActiveOverlay);
     }
 }

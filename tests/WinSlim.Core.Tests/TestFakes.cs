@@ -190,6 +190,20 @@ internal sealed class FakeProcessRunner : IProcessRunner
     }
 }
 
+internal sealed class InMemoryPowerOverlayAccessor : IPowerOverlayAccessor
+{
+    public Guid ActiveOverlay { get; set; } = PowerOverlayGuids.DefaultBalanced;
+    public List<Guid> SetHistory { get; } = [];
+
+    public Guid GetActiveOverlayScheme() => ActiveOverlay;
+
+    public void SetActiveOverlayScheme(Guid schemeGuid)
+    {
+        ActiveOverlay = schemeGuid;
+        SetHistory.Add(schemeGuid);
+    }
+}
+
 internal sealed class TempDirectoryScope : IDisposable
 {
     public string Path { get; }

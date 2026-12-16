@@ -2,7 +2,7 @@
 
 <img src="src/WinSlim.App/Assets/appicon.png" alt="WinSlim Logo" width="96" height="96" />
 
-<h1>WinSlim v1 (v1.0.2)</h1>
+<h1>WinSlim v1 (v1.0.3)</h1>
 
 <p><strong>Native Portable Windows 10/11 Runtime Debloater &amp; System Optimizer</strong><br />
 Built with <strong>.NET 10</strong> + <strong>Avalonia UI 12</strong> &middot; Zero WebView2 Overhead &middot; Zed.dev Layout with Strict GitHub Dark Theme &amp; Ioskeley Mono</p>
@@ -46,10 +46,10 @@ Compiled natively on **.NET 10** and **Avalonia UI 12**, WinSlim runs with zero 
 
 ## Screenshots
 
-| System Overview (`Overview` — Metrics & Presets) | System Tweaks (`Tweaks` — 76 Curated Optimizations) |
+| System Overview (`Overview` — Metrics & Presets) | System Tweaks (`Tweaks` — 77 Curated Optimizations) |
 | :---: | :---: |
 | <img src="docs/screenshots/overview.png" alt="System Overview and Curated Presets" /> | <img src="docs/screenshots/tweaks.png" alt="System Tweaks and Debloat Catalog" /> |
-| **Personalize (`Personalize` — 36 Live Shell Toggles)** | **UWP & Provisioned Apps (`Apps` — Protected Allowlist)** |
+| **Personalize (`Personalize` — 37 Live Shell Toggles)** | **UWP & Provisioned Apps (`Apps` — Protected Allowlist)** |
 | <img src="docs/screenshots/personalize.png" alt="Personalize and Windows Shell Toggles" /> | <img src="docs/screenshots/apps.png" alt="UWP and Provisioned Apps Manager" /> |
 | **Windows Defender Control (`Defender` — Tuning & Exclusions)** | **Services & Scheduled Tasks (`Services & Tasks`)** |
 | <img src="docs/screenshots/defender.png" alt="Windows Defender Control and Exclusions" /> | <img src="docs/screenshots/services-tasks.png" alt="Windows Services and Scheduled Tasks" /> |
@@ -60,12 +60,12 @@ Compiled natively on **.NET 10** and **Avalonia UI 12**, WinSlim runs with zero 
 
 ## Highlights
 
-- **Curated 76-Tweak Catalog & 4 One-Click Presets**
+- **Curated 77-Tweak Catalog & 4 One-Click Presets**
   Verified optimizations across 7 categories (`Privacy & Telemetry`, `UI & Shell`, `Services`, `Scheduled Tasks`, `Power & Performance`, `Network & Ads`, `Security & Hardening`) with `Safe`, `Moderate`, and `Advanced` risk tiers plus `Safe Recommended`, `Balanced Slim`, `Gaming / Low Latency`, and `Developer Workstation` presets.
 - **Windows Defender Control & Exclusions**
   Dedicated `Defender` workspace with live Real-Time & Tamper Protection inspection, background scan CPU cap (`10%`/`15%`/`50%`), Cloud/Sample telemetry toggle, Path/Extension/Process Exclusions Manager (with 1-click developer exclusions), and Advanced Full Disable/Re-Enable policies with automatic backup.
 - **Personalize & Windows Shell Toggles**
-  Dedicated `Personalize` page featuring 36 instant live toggles across 4 groups (`Theme & Visuals`, `Taskbar & Start Menu`, `File Explorer & Context Menu`, `Usability & Quality-of-Life`), including Windows Dark Theme, Classic Full Context Menu (Windows 11), Left Taskbar Alignment, Taskbar Clock Seconds, File Extensions, Hidden Files, Compact Mode, Sticky Keys, Verbose Boot, native `sudo`, and 1-click Reset Defaults.
+  Dedicated `Personalize` page featuring 37 instant live options across 4 groups (`Theme & Visuals`, `Taskbar & Start Menu`, `File Explorer & Context Menu`, `Usability & Quality-of-Life`) plus a dedicated **Power & Battery Mode (`Default` ↔ `Best Performance`)** switcher synced with `Overview` presets, alongside Windows Dark Theme, Classic Full Context Menu (Windows 11), Left Taskbar Alignment, Taskbar Clock Seconds, File Extensions, Hidden Files, Compact Mode, Sticky Keys, Verbose Boot, native `sudo`, and 1-click Reset Defaults.
 - **Live State Detection & Mandatory Dry-Run Preview**
   Scans current Windows state (`Applied`, `Partial`, `Default`, `NotApplicable`) and previews exact Registry, Service, Scheduled Task, and Power Plan diffs before execution.
 - **Deterministic JSON Backup & 1-Click Rollback**
@@ -82,8 +82,8 @@ Compiled natively on **.NET 10** and **Avalonia UI 12**, WinSlim runs with zero 
 | Area | Included Features |
 | :--- | :--- |
 | **Overview & Presets** | OS edition/build detection, CPU & live RAM metrics, Optimization Score, 4 built-in presets (including `Developer Workstation`) in a 2×2 grid with Dry-Run Preview, Explorer restart helper |
-| **System Tweaks** | 76 verified tweaks across 7 categories with category/risk/status filters, real-time search, batch Preview & Apply, batch Revert, Advanced safety lock |
-| **Personalize & Shell** | 36 instant live toggles for Dark Theme, Classic Windows 11 Context Menu, Left Taskbar, Clock Seconds, File Extensions, Hidden Files, Compact Mode, Sticky Keys, Verbose Boot, native `sudo` & Reset Defaults |
+| **System Tweaks** | 77 verified tweaks across 7 categories with category/risk/status filters, real-time search, batch Preview & Apply, batch Revert, Advanced safety lock |
+| **Personalize & Shell** | 37 instant live options including **Power & Battery Mode (`Default` ↔ `Best Performance`)** switcher synced with presets, Dark Theme, Classic Windows 11 Context Menu, Left Taskbar, Clock Seconds, File Extensions, Hidden Files, Compact Mode, Sticky Keys, Verbose Boot, native `sudo` & Reset Defaults |
 | **Defender Control** | Live Real-Time & Tamper Protection status (with missing/inactive `WinDefend` detection), Scan CPU cap (`10%`/`15%`/`50%`), Cloud telemetry toggle, Path/Extension/Process Exclusions Manager, Full Disable/Re-Enable policies (Advanced) |
 | **UWP / Appx Apps** | Installed & Provisioned package scanner, `Safe` / `Optional` / `Protected` badges, protected critical allowlist, batch removal with `Deprovisioned` anti-reinstall guard, `winget` reinstall |
 | **Services & Tasks** | Live Win32 SCM service startup control (`Disable` / `Manual` across 21 services) and live telemetry Scheduled Task toggle (12 tasks) with pre-change auto-backup snapshots and `Advanced` safety guardrails |
@@ -94,7 +94,7 @@ Compiled natively on **.NET 10** and **Avalonia UI 12**, WinSlim runs with zero 
 
 ## Portable Setup & Directory Layout
 
-1. Download either the standalone `WinSlim.exe` or `WinSlim-v1.0.2-win-x64-portable.zip` from Releases.
+1. Download either the standalone `WinSlim.exe` or `WinSlim-v1.0.3-win-x64-portable.zip` from Releases.
 2. Verify file integrity with the accompanying `.sha256` checksum:
    ```powershell
    Get-FileHash .\WinSlim.exe -Algorithm SHA256
@@ -156,6 +156,7 @@ WinSlim/
 ├── CHANGELOG_v1.0.0.md
 ├── CHANGELOG_v1.0.1.md
 ├── CHANGELOG_v1.0.2.md
+├── CHANGELOG_v1.0.3.md
 ├── LICENSE
 ├── README.md
 ├── WinSlim.slnx

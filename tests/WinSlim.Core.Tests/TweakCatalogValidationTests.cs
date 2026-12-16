@@ -49,6 +49,7 @@ public sealed class TweakCatalogValidationTests
                         Assert.StartsWith("\\", op.TaskPath);
                         break;
                     case TweakOperationKind.PowerPlan:
+                    case TweakOperationKind.PowerOverlay:
                         Assert.True(Guid.TryParse(op.PowerSchemeGuid, out _));
                         Assert.True(Guid.TryParse(op.DefaultPowerSchemeGuid, out _));
                         break;

@@ -38,7 +38,8 @@ public enum TweakOperationKind
     Registry,
     Service,
     ScheduledTask,
-    PowerPlan
+    PowerPlan,
+    PowerOverlay
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -106,6 +107,7 @@ public sealed class TweakOperation
         TweakOperationKind.Service => $"Service: {ServiceName}",
         TweakOperationKind.ScheduledTask => $"Task: {TaskPath}",
         TweakOperationKind.PowerPlan => $"PowerPlan: {PowerSchemeGuid}",
+        TweakOperationKind.PowerOverlay => $"PowerOverlay: {PowerSchemeGuid}",
         _ => "Unknown"
     };
 
@@ -161,5 +163,14 @@ public sealed class TweakOperation
             Kind = TweakOperationKind.PowerPlan,
             PowerSchemeGuid = schemeGuid,
             DefaultPowerSchemeGuid = defaultSchemeGuid
+        };
+
+    public static TweakOperation PowerOverlay(
+        string overlayGuid,
+        string defaultOverlayGuid = "00000000-0000-0000-0000-000000000000") => new()
+        {
+            Kind = TweakOperationKind.PowerOverlay,
+            PowerSchemeGuid = overlayGuid,
+            DefaultPowerSchemeGuid = defaultOverlayGuid
         };
 }

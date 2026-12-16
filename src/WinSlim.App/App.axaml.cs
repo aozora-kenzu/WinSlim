@@ -39,13 +39,14 @@ public sealed class App : Application
             var services = new WindowsServiceAccessor();
             var processRunner = new ProcessRunner();
             var tasks = new WindowsScheduledTaskAccessor(processRunner);
+            var powerOverlay = new WindowsPowerOverlayAccessor();
 
-            var engine = new TweakEngine(registry, services, tasks, processRunner, storage, log);
+            var engine = new TweakEngine(registry, services, tasks, processRunner, storage, log, powerOverlay);
             var backupService = new BackupRestoreService(storage, engine, log);
             var restorePointService = new WindowsRestorePointService(processRunner, log);
             var appxService = new AppxManagerService(processRunner, log, registry);
             var defenderService = new WindowsDefenderService(processRunner, registry, services, engine, log);
-            var personalizeService = new PersonalizeService(registry, log, storage);
+            var personalizeService = new PersonalizeService(registry, log, storage, powerOverlay);
             var systemInfoService = new SystemInfoService();
 
             var handler = new SocketsHttpHandler
